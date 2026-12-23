@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cazatormentas: el juego de Valentino</title>
+<link rel="stylesheet" href="juego.css?v=1">
+</head>
+<body>
+<canvas id="vista"></canvas>
+
+<section id="menu" class="pantalla">
+  <header><h1>Cazatormentas</h1><p>Elegí dónde ir, con qué equipo, y traé la foto. Basado en datos reales.</p></header>
+  <h2>Expediciones reales</h2>
+  <p class="nota">Cada una pasó de verdad: jugás con el pronóstico que había esa mañana y las tormentas que después vio un satélite.</p>
+  <div id="expediciones" class="tarjetas"></div>
+  <h2>Jugar con el pronóstico de hoy</h2>
+  <form id="formHoy"><label for="ciudadHoy">Ciudad</label><input id="ciudadHoy" list="listaCiudades" autocomplete="off" placeholder="Por ejemplo, Rosario"><datalist id="listaCiudades"></datalist><button>Buscar tormentas</button></form>
+  <p id="avisoHoy" role="status" class="nota"></p>
+  <p class="nota">Es un juego. En la vida real, las tormentas se miran de lejos, a cubierto y con un adulto.</p>
+  <p><a href="../">Ir al mapa del clima</a></p>
+</section>
+
+<section id="plan" class="pantalla" hidden>
+  <header><button class="volver" data-ir="menu">← Volver</button><h1 id="planTitulo"></h1><p id="planDetalle"></p></header>
+  <div class="columnas">
+    <div>
+      <div id="capasPlan" role="radiogroup" aria-label="Dato del mapa"></div>
+      <canvas id="mapaPlan" width="900" height="760" aria-label="Mapa del pronóstico con las zonas para elegir"></canvas>
+      <label class="horas"><span id="horaPlan"></span><input id="cursorPlan" type="range" min="0" max="6" value="2"></label>
+      <p id="explicaPlan" class="nota"></p>
+    </div>
+    <div>
+      <h2>1. ¿Dónde te parás?</h2>
+      <p class="nota">Tocá un número del mapa o de la lista.</p>
+      <div id="zonasPlan"></div>
+      <div id="detalleZona"></div>
+      <button id="irGaraje" class="principal" disabled>Elegir vehículo →</button>
+    </div>
+  </div>
+</section>
+
+<section id="garaje" class="pantalla" hidden>
+  <header><button class="volver" data-ir="plan">← Volver</button><h1>2. Armá tu equipo</h1><p id="saldo"></p></header>
+  <h2>Vehículo</h2><div id="vehiculos" class="tarjetas"></div>
+  <h2>Instrumentos</h2><div id="instrumentos" class="tarjetas"></div>
+  <button id="salir" class="principal">¡A cazar! →</button>
+</section>
+
+<div id="hud" hidden>
+  <div id="arriba">
+    <div id="reloj"></div>
+    <div id="estado"></div>
+    <div id="danio" title="Daño del vehículo"><span></span></div>
+  </div>
+  <p id="mensaje" role="status"></p>
+  <div id="radar"><canvas id="mini" width="440" height="440" aria-label="Mapa: tocá para ir hasta ahí"></canvas><small id="pieRadar"></small></div>
+  <div id="botones">
+    <button id="bEsperar" title="Tecla T">⏩ Esperar</button>
+    <button id="bGlobo" title="Tecla G" hidden>🎈 Globo</button>
+    <button id="bSonido" title="Sonido">🔊</button>
+    <button id="bFin">Terminar</button>
+  </div>
+  <div id="manejo">
+    <div><button data-tecla="izq" aria-label="Doblar a la izquierda">◀</button><button data-tecla="der" aria-label="Doblar a la derecha">▶</button></div>
+    <div><button data-tecla="atras" aria-label="Frenar o retroceder">▼</button><button data-tecla="adelante" aria-label="Acelerar">▲</button></div>
+  </div>
+  <div id="camara">
+    <button id="bCamara" title="Tecla C">📷 Sacar la cámara</button>
+    <button id="bFoto" title="Barra espaciadora" hidden>● Foto</button>
+    <label id="bZoom" hidden>Zoom <input id="zoom" type="range" min="0" max="100" value="0"></label>
+  </div>
+  <div id="visor" hidden><i></i><i></i><i></i><i></i></div>
+  <img id="ultima" alt="Última foto" hidden>
+  <div id="destello"></div>
+</div>
+
+<section id="fin" class="pantalla" hidden>
+  <header><h1 id="finTitulo"></h1><p id="finPuntos"></p></header>
+  <ul id="desglose"></ul>
+  <h2>Tus fotos</h2><div id="fotos" class="tarjetas"></div>
+  <h2>Qué pasó de verdad</h2><div id="verdad"></div>
+  <button id="otra" class="principal">Jugar otra vez</button>
+</section>
+
+<script src="vendor/three.min.js"></script>
+<script src="../datos/geografia.js?v=8"></script>
+<script src="../js/configuracion.js?v=8"></script>
+<script src="../js/caza.js?v=8"></script>
+<script src="../js/capas.js?v=8"></script>
+<script src="datos/expediciones.js?v=1"></script>
+<script src="js/ajustes.js?v=1"></script>
+<script src="js/tormentas.js?v=1"></script>
+<script src="js/sonido.js?v=1"></script>
+<script src="js/mundo.js?v=1"></script>
+<script src="js/juego.js?v=1"></script>
+</body>
+</html>
