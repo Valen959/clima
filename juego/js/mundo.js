@@ -183,6 +183,7 @@ window.Mundo = (function () {
     suelo.renderOrder = -5; suelo.frustumCulled = false; escena.add(suelo);
     sol = new T.DirectionalLight(0xffffff, 1); hemi = new T.HemisphereLight(0xffffff, 0x887755, .6); escena.add(sol, sol.target, hemi);
     crearObjetos(); crearLluvia(); crearEmbudo(); paisaje("pampa");
+    crearDron(); crearHumo();
     globoM = new T.Mesh(new T.SphereGeometry(1.6, 16, 12), new T.MeshLambertMaterial({ color: "#f6f3ea" })); globoM.visible = false; escena.add(globoM);
     medir();
   }
@@ -322,6 +323,32 @@ window.Mundo = (function () {
       fragmentShader: `varying float a; ${CIELO} void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(horizonte()*vec3(.58,.47,.35),a*smoothstep(1.,.1,d)); }` })); polvo.visible = false; polvo.frustumCulled = false; escena.add(polvo);
   }
 
+  // ---------- Dron y humo del vehículo roto ----------
+  let dronM, helices = [], humo;
+  function crearDron() {
+    const gris = new T.MeshLambertMaterial({ color: "#e9ecef", emissive: "#333333" }), negro = new T.MeshLambertMaterial({ color: "#1d2023" });
+    dronM = new T.Group(); dronM.add(new T.Mesh(caja(1.1, .42, 1.4), gris), new T.Mesh(caja(.4, .35, .35, 0, -.3, -.55), negro), new T.Mesh(caja(.3, .12, .1, 0, 0, .72), new T.MeshBasicMaterial({ color: "#ff3b30" })));
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      const brazo = new T.Mesh(caja(1.3, .1, .14), negro); brazo.position.set(x * .75, .1, z * .75); brazo.rotation.y = -x * z * .785; dronM.add(brazo);
+      const h = new T.Mesh(caja(1.25, .03, .12), negro); h.position.set(x * 1.2, .3, z * 1.2); dronM.add(h); helices.push(h);
+    }
+    dronM.visible = false; escena.add(dronM);
+  }
+  function crearHumo() {
+    const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, "rgba(70,70,70,.8)"); g.addColorStop(1, "rgba(70,70,70,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    humo = new T.Group();
+    for (let i = 0; i < 12; i++) humo.add(new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false })));
+    humo.visible = false; escena.add(humo);
+  }
+  function moverHumo(a, t) {
+    humo.visible = !!a && a.danio > .45; if (!humo.visible) return;
+    const fx = -Math.sin(a.giro), fz = -Math.cos(a.giro);
+    humo.children.forEach((s, i) => {
+      const k = (t * .5 + i / 12) % 1;
+      s.position.set(a.x + fx * (1.8 - k * 5) + Math.sin(i * 7 + t) * k, 1.5 + k * 5, a.z + fz * (1.8 - k * 5)); s.scale.setScalar(.8 + k * 3.5); s.material.opacity = (1 - k) * Math.min(1, (a.danio - .45) * 3);
+    });
+  }
+
   // ---------- Rayos ----------
   function quebrado(a, b, des, n) { // parte una línea al medio muchas veces y corre cada punto
     let p = [a, b]; for (let k = 0; k < n; k++) { const q = [p[0]]; for (let i = 1; i < p.length; i++) { const u = p[i - 1], v = p[i]; q.push(u.clone().add(v).multiplyScalar(.5).add(new T.Vector3((Math.random() - .5) * des, (Math.random() - .5) * des * .4, (Math.random() - .5) * des)), v); } p = q; des *= .55; } return p;
@@ -363,23 +390,28 @@ window.Mundo = (function () {
       for (const r of ruedas) { r.children.forEach(x => x.rotation.x -= e.auto.vel * dt / .42); if (r.delante) r.rotation.y = e.auto.volante * .45; }
       if (auto.plato) auto.plato.rotation.y += dt * 2.2; if (auto.copas) auto.copas.rotation.y += dt * (2 + e.viento * 16);
     }
-    const em = e.embudo; embudo.visible = polvo.visible = !!em; if (em) { embudo.position.set(em.x, 0, em.z); polvo.position.copy(embudo.position); embudo.material.uniforms.uK.value = em.k; embudo.material.uniforms.uH.value = e.base * .8; embudo.material.uniforms.uLl.value = e.lluvia; polvo.material.uniforms.uK.value = Math.max(0, em.k * 4 - 3); }
+    moverHumo(e.auto, e.t);
+    dronM.visible = !!e.dron; if (e.dron) { dronM.position.set(e.dron.x, e.dron.y, e.dron.z); dronM.rotation.set(-e.dron.v * .0012, e.dron.giro, 0, "YXZ"); for (const h of helices) h.rotation.y += dt * 40; }
+    const em = e.embudo; embudo.visible = polvo.visible = !!em; if (em) { const ancho = .6 + em.ef * .4; embudo.scale.set(ancho, 1, ancho); polvo.scale.set(ancho, 1, ancho); embudo.position.set(em.x, 0, em.z); polvo.position.copy(embudo.position); embudo.material.uniforms.uK.value = em.k; embudo.material.uniforms.uH.value = e.base * .8; embudo.material.uniforms.uLl.value = e.lluvia; polvo.material.uniforms.uK.value = Math.max(0, em.k * 4 - 3); }
     lluviaM.visible = e.lluvia > .03; const ul = lluviaM.material.uniforms; ul.uT.value = e.t; ul.uK.value = Math.min(1, e.lluvia * 1.5); ul.uV.value.set(e.dir.x * 16, e.dir.z * 16); ul.uCol.value.setRGB(hr * .9 + .18, hg * .9 + .18, hb * .9 + .2);
     granizoM.visible = e.granizo > .02; granizoM.material.uniforms.uK.value = e.granizo; granizoM.material.uniforms.uT.value = e.t;
     globoM.visible = !!e.globo; if (e.globo) globoM.position.set(e.globo.x, e.globo.y, e.globo.z);
     poblar(camara.position.x, camara.position.z); suelo.position.set(Math.round(camara.position.x / 100) * 100, 0, Math.round(camara.position.z / 100) * 100);
   }
-  function dibujar(sinAuto) {
+  // sinAuto: oculta el vehículo (cuando la cámara está en el techo). Al sacar fotos también se oculta el dron.
+  function dibujar(sinAuto, sinDron) {
     camara.updateMatrixWorld(); uCielo.uCam.value.copy(camara.position); uCielo.uInvP.value = camara.projectionMatrixInverse; uCielo.uMundo.value = camara.matrixWorld;
     lluviaM.material.uniforms.uCam.value.copy(camara.position); granizoM.material.uniforms.uCam.value.copy(camara.position);
     const px = R.domElement.height * .5 / Math.tan(camara.fov * Math.PI / 360); granizoM.material.uniforms.uPx.value = polvo.material.uniforms.uPx.value = px;
     if (auto) auto.visible = !sinAuto;
+    const d = dronM.visible, h = humo.visible; if (sinDron) dronM.visible = false; if (sinAuto) humo.visible = false;
     R.setRenderTarget(rt); R.render(quadEscena, quadCam); R.setRenderTarget(null); R.clear(); R.render(escena, camara);
+    dronM.visible = d; humo.visible = h;
   }
   // Foto: dibuja las nubes con más detalle y copia el centro de la pantalla en 16:9
-  function foto(rayoReciente) {
+  function foto(rayoReciente, conAuto) {
     if (rayoReciente) { rayoReciente.m.material.opacity = 1; const u = uCielo.uF.value[0]; u.set(rayoReciente.f.x, rayoReciente.f.y, rayoReciente.f.z, 1.3); uSuelo.uFl.value = Math.max(uSuelo.uFl.value, .3); }
-    const pasos = uCielo.uPasos.value; medirCielo(Math.max(escala, .62)); uCielo.uPasos.value = 109; dibujar(true); uCielo.uPasos.value = pasos; medirCielo();
+    const pasos = uCielo.uPasos.value; medirCielo(Math.max(escala, .62)); uCielo.uPasos.value = 109; dibujar(!conAuto, true); uCielo.uPasos.value = pasos; medirCielo();
     const s = R.domElement, c = document.createElement("canvas"); c.width = 1280; c.height = 720; const k = Math.min(s.width / 16, s.height / 9), w = k * 16, h = k * 9;
     c.getContext("2d").drawImage(s, (s.width - w) / 2, (s.height - h) / 2, w, h, 0, 0, 1280, 720); return c;
   }

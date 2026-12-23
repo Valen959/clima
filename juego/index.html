@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cazatormentas: el juego de Valentino</title>
-<link rel="stylesheet" href="juego.css?v=1">
+<link rel="stylesheet" href="juego.css?v=2">
 </head>
 <body>
 <canvas id="vista"></canvas>
 
 <section id="menu" class="pantalla">
   <header><h1>Cazatormentas</h1><p>Elegí dónde ir, con qué equipo, y traé la foto. Basado en datos reales.</p></header>
+  <p><button id="bRed" class="red">📸 Mi TormentaGram y objetivos</button></p>
   <h2>Expediciones reales</h2>
   <p class="nota">Cada una pasó de verdad: jugás con el pronóstico que había esa mañana y las tormentas que después vio un satélite.</p>
   <div id="expediciones" class="tarjetas"></div>
@@ -56,6 +57,9 @@
   <p id="mensaje" role="status"></p>
   <div id="radar"><canvas id="mini" width="440" height="440" aria-label="Mapa: tocá para ir hasta ahí"></canvas><small id="pieRadar"></small></div>
   <div id="botones">
+    <button id="bViaje" title="Tecla V">🚀 Viaje rápido</button>
+    <button id="bDron" title="Tecla R">🚁 Lanzar dron</button>
+    <button id="bMedir" title="Tecla M">🔬 Medir</button>
     <button id="bEsperar" title="Tecla T">⏩ Esperar</button>
     <button id="bGlobo" title="Tecla G" hidden>🎈 Globo</button>
     <button id="bSonido" title="Sonido">🔊</button>
@@ -65,13 +69,16 @@
     <div><button data-tecla="izq" aria-label="Doblar a la izquierda">◀</button><button data-tecla="der" aria-label="Doblar a la derecha">▶</button></div>
     <div><button data-tecla="atras" aria-label="Frenar o retroceder">▼</button><button data-tecla="adelante" aria-label="Acelerar">▲</button></div>
   </div>
+  <div id="alerta" role="alert" hidden></div>
+  <div id="ciencia" hidden></div>
+  <div id="altura" hidden><button data-tecla="subir" aria-label="Subir el dron">⤒</button><button data-tecla="bajar" aria-label="Bajar el dron">⤓</button></div>
   <div id="camara">
     <button id="bCamara" title="Tecla C">📷 Sacar la cámara</button>
     <button id="bFoto" title="Barra espaciadora" hidden>● Foto</button>
     <label id="bZoom" hidden>Zoom <input id="zoom" type="range" min="0" max="100" value="0"></label>
   </div>
   <div id="visor" hidden><i></i><i></i><i></i><i></i></div>
-  <img id="ultima" alt="Última foto" hidden>
+  <div id="ultimaCaja" hidden><img id="ultima" alt="Última foto"><button id="bPublicar">📲 Publicar</button></div>
   <div id="destello"></div>
 </div>
 
@@ -79,8 +86,18 @@
   <header><h1 id="finTitulo"></h1><p id="finPuntos"></p></header>
   <ul id="desglose"></ul>
   <h2>Tus fotos</h2><div id="fotos" class="tarjetas"></div>
+  <p><button id="bRedFin" class="red">📸 Ver mi TormentaGram</button></p>
+  <h2>Cuaderno de campo</h2><ul id="cuaderno"></ul>
   <h2>Qué pasó de verdad</h2><div id="verdad"></div>
   <button id="otra" class="principal">Jugar otra vez</button>
+</section>
+
+<section id="red" class="pantalla" hidden>
+  <header><button class="volver" id="volverRed">← Volver</button><h1>📸 TormentaGram</h1><p>Una red de mentira, solo dentro del juego: nada se sube a internet.</p></header>
+  <p><label>Tu usuario: @<input id="usuario" maxlength="24" autocomplete="off"></label></p>
+  <p id="redResumen"></p><p id="redCiencia"></p>
+  <h2>Objetivos</h2><ul id="objetivos"></ul>
+  <h2>Tus publicaciones</h2><div id="muro" class="tarjetas"></div>
 </section>
 
 <script src="vendor/three.min.js"></script>
@@ -89,10 +106,13 @@
 <script src="../js/caza.js?v=8"></script>
 <script src="../js/capas.js?v=8"></script>
 <script src="datos/expediciones.js?v=1"></script>
-<script src="js/ajustes.js?v=1"></script>
-<script src="js/tormentas.js?v=1"></script>
-<script src="js/sonido.js?v=1"></script>
-<script src="js/mundo.js?v=1"></script>
-<script src="js/juego.js?v=1"></script>
+<script src="js/ajustes.js?v=2"></script>
+<script src="js/tormentas.js?v=2"></script>
+<script src="js/sonido.js?v=2"></script>
+<script src="js/mundo.js?v=2"></script>
+<script src="js/dron.js?v=2"></script>
+<script src="js/ciencia.js?v=2"></script>
+<script src="js/red.js?v=2"></script>
+<script src="js/juego.js?v=2"></script>
 </body>
 </html>
