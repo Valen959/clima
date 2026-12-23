@@ -1,12 +1,14 @@
 # El clima de Valentino
 
-Un mapa del clima que funciona solo, sin IA, sin claves y sin servidor.
+Un asistente para cazar tormentas desde lejos y sin riesgos. Funciona solo, sin IA, sin claves y sin servidor.
 
 ## Verlo en la computadora
 Abrí `index.html` con doble clic. Hace falta internet para traer el pronóstico.
 
 ## Qué archivo toca cada cosa
 - `js/configuracion.js`: título, colores, zoom, cantidad de puntos, velocidad. **Empezá por acá.**
+- `js/caza.js`: la fórmula del puntaje de caza y el porqué de cada ingrediente.
+- `js/bitacora.js`: la distancia al rayo y la bitácora.
 - `js/capas.js`: las capas, sus explicaciones, sus fuentes y las fórmulas de tormenta y rayos.
 - `js/clima.js`: de dónde salen los datos.
 - `js/app.js`: el mapa y los controles.
@@ -17,11 +19,11 @@ Antes de un cambio grande, guardá una copia de la carpeta.
 ## Tres experimentos para empezar
 1. Cambiá los colores de la temperatura en `configuracion.js`.
 2. En `capas.js`, cambiá cuánto pesa cada ingrediente en `indiceTormenta` y mirá qué pasa en el mapa.
-3. Agregá una capa de ráfagas: copiá la de viento, ponele otro nombre, usá `h.wind_gusts_10m[i]` y sumá sus colores en `configuracion.js`. El dato ya se está pidiendo.
+3. Agregá una capa de ráfagas: copiá la de viento, ponele otro nombre, usá `h.wind_gusts_10m[i]`, sumá sus colores en `configuracion.js` y agregá `"wind_gusts_10m"` a `VARIABLES_MAPA` en `clima.js`.
 
 ## Límites gratuitos
 Open-Meteo permite hasta 600 consultas por minuto, 5.000 por hora y 10.000 por día, solo para uso no comercial (sin publicidad ni suscripciones).
-Cada carga del mapa gasta unas 109: una por cada punto de la grilla (12 × 9) y una por la ciudad. Son unas 90 cargas por día y unas 5 por minuto.
+Cada carga del mapa gasta unas 121: algo más de una por cada punto de la grilla (12 × 9) y dos por la ciudad. Las oportunidades cercanas suman unas 27, y si no hay ninguna cerca, la búsqueda lejana puede sumar unas 53. En total son entre 50 y 67 cargas por día, y unas 3 por minuto.
 Volver a una zona vista hace menos de una hora no gasta nada, mientras no se cierre la página.
 
 ## Publicarlo gratis

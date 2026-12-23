@@ -55,50 +55,90 @@ function nivelRayos(v) {
 // De dónde sale cada dato. Se muestra debajo de la leyenda y en "Fuentes de los datos".
 const OPEN_METEO = { texto: "pronóstico de Open-Meteo, que reúne modelos de servicios meteorológicos de varios países", enlace: "https://open-meteo.com/en/docs" };
 
+const PROPIO = { texto: "cálculo propio con datos de Open-Meteo", enlace: "https://open-meteo.com/en/docs" };
+
 window.CAPAS = {
+  caza: {
+    grupo: "Tormentas",
+    nombre: "Puntaje de caza", rotulo: "de 0 a 10", unidad: "/10", decimales: 0, minimo: 0, maximo: 10,
+    valor: Caza.puntaje, nivel: Caza.nivel, fuente: PROPIO,
+    explica: "Junta los ingredientes de una tormenta: energía, humedad, cizalladura y algo que la dispare. Baja si hay una tapa que la frena y también de noche, cuando no se ve venir. Cuanto más alto es el puntaje, más interesante es la tormenta y también más peligrosa. Es un cálculo nuestro, no una alerta: las alertas oficiales siempre mandan."
+  },
+  cape: {
+    grupo: "Tormentas",
+    nombre: "Energía (CAPE)", unidad: "J/kg", decimales: 0, minimo: 0,
+    valor: (h, i) => h.cape[i], fuente: OPEN_METEO,
+    explica: "Es el combustible de la tormenta: cuánta energía gana una burbuja de aire al subir. Con menos de 300 casi no pasa nada, con 1.000 ya puede haber tormentas y con más de 2.500 pueden ser violentas. Mucha energía sola no alcanza: hace falta algo que la dispare."
+  },
+  tapa: {
+    grupo: "Tormentas",
+    nombre: "Tapa (CIN)", unidad: "J/kg", decimales: 0, minimo: 0,
+    valor: (h, i) => h.convective_inhibition[i] == null ? null : Math.abs(h.convective_inhibition[i]), fuente: OPEN_METEO,
+    explica: "Una capa de aire cálido en altura funciona como la tapa de una olla: no deja subir al aire de abajo. Si es muy fuerte, no hay tormenta. Si es mediana, la energía se acumula durante horas y, cuando la tapa se rompe, la tormenta puede ser explosiva."
+  },
+  rocio: {
+    grupo: "Tormentas",
+    nombre: "Humedad (punto de rocío)", unidad: "°C", decimales: 0,
+    valor: (h, i) => h.dew_point_2m[i], fuente: OPEN_METEO,
+    explica: "Es la temperatura a la que el vapor del aire se vuelve agua. Cuanto más alto, más vapor hay. Con más de 15 °C el aire se siente pegajoso y las tormentas tienen mucha agua disponible. Buscá los bordes entre aire húmedo y seco: ahí suelen nacer."
+  },
+  cizalla: {
+    grupo: "Tormentas",
+    nombre: "Cizalladura", unidad: "m/s", decimales: 0, minimo: 0,
+    valor: (h, i) => h.wind_speed_500hPa[i] == null ? null : diferenciaViento(h, i), fuente: PROPIO,
+    explica: "Cuánto cambia el viento entre el suelo y unos 5.500 metros de altura. Con poca, la lluvia cae sobre el aire que sube y la tormenta se apaga sola. Con más de 15 o 20 m/s, la tormenta se inclina, dura horas y puede empezar a girar. En zonas de montaña este cálculo no es confiable."
+  },
   temperatura: {
+    grupo: "El tiempo",
     nombre: "Temperatura", unidad: "°C", decimales: 0,
     fuente: OPEN_METEO,
     valor: (h, i) => h.temperature_2m[i],
     explica: "Es la temperatura del aire a 2 metros del suelo y a la sombra. Buscá dónde los colores cambian de golpe: ahí suele haber un frente, el borde entre una masa de aire frío y una de aire cálido."
   },
   lluvia: {
+    grupo: "El tiempo",
     nombre: "Precipitaciones", unidad: "mm/h", decimales: 1, barras: true, minimo: 0,
     fuente: OPEN_METEO,
     valor: (h, i) => h.precipitation[i],
     explica: "Un milímetro es un litro de agua por metro cuadrado. Menos de 1 mm por hora es llovizna; más de 10 ya es un chaparrón fuerte. El modelo acierta mejor si va a llover que cuánto y dónde exactamente."
   },
   nubes: {
+    grupo: "El tiempo",
     nombre: "Nubosidad", unidad: "%", decimales: 0, minimo: 0, maximo: 100,
     fuente: OPEN_METEO,
     valor: (h, i) => h.cloud_cover[i],
     explica: "Qué parte del cielo está tapada. De noche las nubes funcionan como una frazada: con cielo despejado el suelo pierde calor y la mañana amanece más fría."
   },
   presion: {
+    grupo: "El tiempo",
     nombre: "Presión", unidad: "hPa", decimales: 0,
     fuente: OPEN_METEO,
     valor: (h, i) => h.pressure_msl[i],
     explica: "Es el peso del aire, corregido como si todos estuviéramos al nivel del mar. Lo normal es 1013 hPa. En las bajas el aire sube y forma nubes; en las altas baja y despeja. Si la presión cae rápido, se acerca un cambio."
   },
   viento: {
+    grupo: "El tiempo",
     nombre: "Viento", unidad: "km/h", decimales: 0, minimo: 0,
     fuente: OPEN_METEO,
     valor: (h, i) => h.wind_speed_10m[i],
     explica: "Velocidad media a 10 metros de altura. Las flechas muestran hacia dónde va, pero el viento se nombra por el lugar de donde viene. En el hemisferio sur gira alrededor de las bajas como las agujas del reloj; en el norte, al revés."
   },
   tormenta: {
-    nombre: "Riesgo de tormenta", unidad: "/100", decimales: 0, minimo: 0, maximo: 100,
+    grupo: "Tormentas",
+    nombre: "Riesgo de tormenta", rotulo: "índice de 0 a 100", unidad: "/100", decimales: 0, minimo: 0, maximo: 100,
     valor: indiceTormenta, nivel: nivelTormenta,
     fuente: { texto: "cálculo propio con datos de Open-Meteo (CAPE, viento y lluvia)", enlace: "https://open-meteo.com/en/docs" },
     explica: "Un índice propio que combina la energía del aire (CAPE), el cambio del viento con la altura y la lluvia prevista. No es una probabilidad ni una alerta: para decidir algo importante, mirá siempre el servicio meteorológico oficial."
   },
   rayos: {
+    grupo: "Tormentas",
     nombre: "Rayos previstos", unidad: "por hora cada 100 km²", decimales: 1, minimo: 0,
     valor: rayosPrevistos, nivel: nivelRayos,
     fuente: { texto: "estimación propia con datos de Open-Meteo y la fórmula de Romps y otros (Science, 2014)", enlace: "https://escholarship.org/uc/item/0x75w0pj" },
     explica: "Cuántos rayos podrían caer en una hora dentro de un cuadrado de 10 km de lado. Se estima multiplicando la energía del aire (CAPE) por la lluvia prevista. No es el mismo cálculo que usa Windy, así que pueden no coincidir, y sobre el mar suele dar de más. No sirve para decidir si estás a salvo: si oís un trueno, entrá a un edificio o a un auto cerrado."
   },
   rayosMes: {
+    grupo: "Historia",
     nombre: "Rayos: promedio del mes", unidad: "por mes cada 100 km²", decimales: 1, minimo: 0,
     historica: true, // no es un pronóstico: es el promedio de muchos años
     fuente: { texto: "WGLC, de Kaplan y Lau, con rayos detectados por la red WWLLN entre 2010 y 2025", enlace: "https://doi.org/10.5281/zenodo.20277101" },

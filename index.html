@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>El clima de Valentino</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="estilos.css?v=4">
+<link rel="stylesheet" href="estilos.css?v=6">
 </head>
 <body>
 <aside id="panel">
   <h1 id="titulo"></h1>
+  <p id="subtitulo"></p>
   <div id="buscador">
     <label for="texto">Centrar el mapa en</label>
     <input id="texto" type="search" placeholder="Escribí una ciudad" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="resultados">
@@ -20,6 +21,17 @@
   <section id="ciudad" hidden>
     <div class="fila"><h2 id="nombreCiudad"></h2><button id="guardar" type="button"></button></div>
     <p id="detalleCiudad"></p>
+    <div id="tarjetaCaza">
+      <h3>Oportunidades alrededor</h3>
+      <p id="textoZonas" role="status"></p>
+      <ol id="zonas"></ol>
+      <h3>Puntaje de caza en este lugar</h3>
+      <div id="diasCaza"></div>
+      <p id="resumenCaza"></p>
+      <ul id="porque"></ul>
+      <dl id="datosCaza"></dl>
+    </div>
+    <h3>El tiempo a esa hora</h3>
     <dl id="valores"></dl>
     <h3 id="tituloGrafico"></h3>
     <div id="grafico"></div>
@@ -27,6 +39,33 @@
     <table id="semana"><thead><tr><th>Día</th><th>Mín</th><th>Máx</th><th>Lluvia</th><th>Ráfagas</th></tr></thead><tbody></tbody></table>
   </section>
   <p id="bienvenida">Buscá una ciudad de cualquier parte del mundo, o hacé clic en un punto del mapa.</p>
+  <details id="seguridad" open>
+    <summary>Observar sin peligro</summary>
+    <ul>
+      <li>Siempre con un adulto, y con las alertas oficiales a mano.</li>
+      <li>De lejos: la tormenta se mira mejor a varios kilómetros. No hay que meterse debajo ni cruzarse en su camino.</li>
+      <li>Si oís un trueno, ya estás al alcance de un rayo. Entrá a un edificio o a un auto cerrado.</li>
+      <li>Nunca bajo un árbol, en campo abierto, en el agua ni cerca de alambrados o postes.</li>
+      <li>No crucen calles inundadas. Con granizo, a cubierto y lejos de las ventanas.</li>
+      <li>Decidan antes por dónde irse. De noche, mejor desde adentro.</li>
+    </ul>
+    <p><strong>¿A qué distancia cayó?</strong> Mirá desde adentro. Tocá el botón al ver el rayo y otra vez al oír el trueno.</p>
+    <button id="trueno" type="button">Vi un rayo</button>
+    <p id="distanciaRayo" role="status"></p>
+  </details>
+  <details id="bitacora">
+    <summary>Bitácora</summary>
+    <p>Anotá qué pasó en el lugar y el día que estás mirando. Queda guardado solo en este navegador.</p>
+    <form id="formBitacora">
+      <label>¿Qué pasó?
+        <select id="quePaso"><option>nada</option><option>nubes, sin lluvia</option><option>lluvia sin rayos</option><option>tormenta</option><option>tormenta fuerte</option></select></label>
+      <label>Nota <textarea id="nota" rows="3" maxlength="500" placeholder="Qué esperaba, qué vi, a qué hora"></textarea></label>
+      <button type="submit">Anotar</button>
+      <button id="bajarBitacora" type="button" hidden>Bajar como planilla</button>
+      <p id="avisoBitacora" role="status"></p>
+    </form>
+    <ul id="anotaciones"></ul>
+  </details>
   <details id="fuentes">
     <summary>Fuentes de los datos</summary>
     <dl id="listaFuentes"></dl>
@@ -61,10 +100,12 @@
   </div>
 </main>
 <script src="vendor/leaflet.js"></script>
-<script src="datos/geografia.js?v=3"></script>
-<script src="js/configuracion.js?v=3"></script>
-<script src="js/capas.js?v=3"></script>
-<script src="js/clima.js?v=3"></script>
-<script src="js/app.js?v=3"></script>
+<script src="datos/geografia.js?v=6"></script>
+<script src="js/configuracion.js?v=6"></script>
+<script src="js/caza.js?v=6"></script>
+<script src="js/capas.js?v=6"></script>
+<script src="js/bitacora.js?v=6"></script>
+<script src="js/clima.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

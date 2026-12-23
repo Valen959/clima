@@ -44,8 +44,9 @@ footer p{margin:4px 0}
 a{color:var(--acento)}
 main{flex:1;position:relative;min-width:0}
 #mapa{position:absolute;inset:0;background:#cfdde8}
-#capas{position:absolute;z-index:900;top:12px;right:12px;width:222px;background:var(--papel);border-radius:10px;box-shadow:0 2px 10px #16243a33;padding:6px}
-#listaCapas button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:6px;padding:7px 10px}
+#capas{max-height:calc(100% - 210px);overflow-y:auto;position:absolute;z-index:900;top:12px;right:12px;width:232px;background:var(--papel);border-radius:10px;box-shadow:0 2px 10px #16243a33;padding:6px}
+#listaCapas button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:6px;padding:4px 10px}
+.grupo{font-size:12px;color:var(--suave);padding:6px 10px 2px}
 #listaCapas button:hover{background:#eef2f6}
 #listaCapas button[aria-checked=true]{background:var(--tinta);color:#fff}
 .extras{border-top:1px solid var(--linea);margin-top:6px;padding:6px 10px 4px;font-size:13.5px}
@@ -82,7 +83,8 @@ main{flex:1;position:relative;min-width:0}
  body{background:var(--papel)}
  #capas{width:auto;left:52px;right:10px;top:10px;padding:4px}
  #listaCapas{display:flex;overflow-x:auto}
- #listaCapas button{width:auto;white-space:nowrap}
+ #listaCapas button{width:auto;white-space:nowrap;padding:7px 10px}
+ .grupo{display:none}
  .extras{display:flex;gap:14px;margin-top:2px;padding:4px 8px 2px}
  #recargar{top:98px}#aviso{top:146px}
 }
@@ -98,3 +100,40 @@ main{flex:1;position:relative;min-width:0}
 #valorCursor strong{display:block;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 #valorCursor small{font-size:12px;opacity:.8}
 @media(hover:none){#valorCursor{display:none}}
+#subtitulo{margin:-10px 0 0;color:var(--suave)}
+#tarjetaCaza h3{margin-top:16px}
+#diasCaza{display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:3px}
+#diasCaza button{border:1px solid var(--linea);background:#fff;border-radius:7px;padding:5px 0;text-align:center;min-width:0}
+#diasCaza button:hover{background:#eef2f6}
+#diasCaza button[aria-pressed=true]{border-color:var(--tinta);box-shadow:inset 0 0 0 1px var(--tinta)}
+#diasCaza span,#diasCaza small{display:block;font-size:11.5px;color:var(--suave)}
+#diasCaza strong{display:inline-block;font-size:19px;line-height:1.25;min-width:22px;border-bottom:4px solid}
+#resumenCaza{margin:10px 0 6px;font-weight:600}
+#porque{list-style:none;margin:0;padding:0;font-size:13.5px}
+#porque li{position:relative;padding:4px 0 4px 24px;color:var(--suave)}
+#porque li strong{color:var(--tinta)}
+#porque li b{position:absolute;left:0;width:17px;height:17px;line-height:17px;top:6px;border-radius:50%;text-align:center;font-size:11px;color:#fff;background:#a33b2b}
+#porque li[data-estado="A favor"] b{background:#23764a}
+#porque li[data-estado="A medias"] b{background:#8a6410}
+#datosCaza{margin:8px 0 12px;font-size:13.5px}
+#datosCaza div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1px solid var(--linea)}
+#datosCaza dt{color:var(--suave)}
+#datosCaza dd{margin:0;text-align:right;font-weight:600}
+#trueno,#formBitacora button{border:0;background:var(--tinta);color:#fff;border-radius:8px;padding:9px 14px}
+#bajarBitacora{background:#fff!important;color:var(--tinta)!important;box-shadow:inset 0 0 0 1px #8b99aa}
+#textoZonas{margin:0 0 4px;font-size:13.5px;color:var(--suave)}
+#zonas{margin:0;padding:0;list-style:none;font-size:14px}
+#zonas .enlace{width:100%;text-decoration:none;color:var(--tinta);padding:6px 0;border-top:1px solid var(--linea)}
+#zonas .enlace:hover{background:#eef2f6}
+#zonas strong{display:inline-block;min-width:40px}
+.enlace{border:0;background:none;color:var(--acento);text-decoration:underline;padding:3px 0;text-align:left}
+#seguridad,#bitacora{border-top:1px solid var(--linea);padding-top:12px;font-size:14px}
+#seguridad summary,#bitacora summary{cursor:pointer;font-weight:600}
+#seguridad ul{padding-left:18px;margin:8px 0}
+#seguridad li{margin:4px 0}
+#formBitacora label{display:block;margin:8px 0}
+#formBitacora select,#formBitacora textarea{display:block;width:100%;font:inherit;color:inherit;margin-top:4px;padding:7px;border:1px solid #8b99aa;border-radius:7px;background:#fff}
+#anotaciones{list-style:none;padding:0}
+#anotaciones li{border-top:1px solid var(--linea);padding:8px 0}
+#anotaciones p{margin:2px 0;overflow-wrap:anywhere}
+@media(max-width:800px){#capas{max-height:none}#panel>#subtitulo{margin-top:-8px;order:-2}}

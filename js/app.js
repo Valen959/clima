@@ -24,6 +24,8 @@
 
   $("titulo").textContent = document.title = CONFIG.titulo;
 
+  $("subtitulo").textContent = CONFIG.subtitulo || "";
+
   // ---------- Mapa base ----------
   const mapa = L.map("mapa", { minZoom: 3, maxZoom: 9, zoomControl: false, attributionControl: false,
     maxBounds: [[-80, -540], [84, 540]], worldCopyJump: true }).setView([-15, -40], 3);
@@ -190,7 +192,7 @@
     const v = pintado[y * A + x], c = CAPAS[capa];
     if (isNaN(v)) return;
     let texto = formato(capa, v) + " " + c.unidad;
-    if (capa === "tormenta") texto = c.nivel(v) + " (" + Math.round(v) + "/100)";
+    if (c.unidad[0] === "/") texto = c.nivel(v) + " (" + Math.round(v) + c.unidad + ")";
     else if (c.nivel) texto = c.nivel(v) + ": " + texto;
     if (capa === "viento") {
       // La dirección no se puede promediar como un número: se toma la del punto más cercano
@@ -288,11 +290,15 @@
       $("cursor").max = horas.length - 1;
       armarDias(); armarSemana(); actualizar();
       aviso("");
+      if (ciudad) buscarOportunidades(turno);
     } catch (e) {
       if (turno !== pedido) return;
       aviso(e.message);
       $("recargar").hidden = false;
     }
+    mostrarConsumo();
+  }
+  function mostrarConsumo() {
     $("consumo").textContent = "Consultas usadas hoy desde este navegador: unas " + Clima.usadas().toLocaleString("es") + " de 10.000.";
   }
 
@@ -328,19 +334,153 @@
     $("guardar").textContent = esFavorita(ciudad) ? "Guardada ✓" : "Guardar";
     const h = datosCiudad.hourly, i = indiceCiudad(), lista = [];
     for (const k in CAPAS) {
-      if (CAPAS[k].historica) continue;
+      if (CAPAS[k].grupo !== "El tiempo") continue;
       const v = CAPAS[k].valor(h, i);
-      if (k === "rayos" && v != null) { lista.push([CAPAS[k].nombre, nivelRayos(v), " " + formato(k, v) + "/h cada 100 km²"]); continue; }
       let extra = " " + CAPAS[k].unidad;
       if (k === "viento" && h.wind_direction_10m[i] != null) extra += " del " + rumbo(h.wind_direction_10m[i]);
-      if (k === "tormenta" && v != null) { lista.push([CAPAS[k].nombre, nivelTormenta(v), " " + Math.round(v) + "/100"]); continue; }
       lista.push([CAPAS[k].nombre, formato(k, v), extra]);
     }
     $("valores").replaceChildren(...lista.map(([n, v, u]) => {
       const d = crear("div"), dd = crear("dd", v); dd.append(crear("small", u));
       d.append(crear("dt", n), dd); return d;
     }));
+    mostrarCaza(h, i);
     dibujarGrafico();
+  }
+
+  // ---------- Tarjeta de caza ----------
+  // Agrupa por día las horas que todavía no pasaron
+  function diasDe(h) {
+    const dias = new Map();
+    h.time.forEach((t, i) => {
+      if (t < horas[0] || t > horas[horas.length - 1]) return;
+      const k = claveDia(t); if (!dias.has(k)) dias.set(k, []); dias.get(k).push(i);
+    });
+    return dias;
+  }
+  const soloHora = t => fecha(t, { hour: "2-digit", minute: "2-digit" });
+  const sobre10 = v => Math.round(v) + "/10";
+
+  function mostrarCaza(h, i) {
+    const hoy = claveDia(horas[0]), actual = claveDia(horas[paso]);
+    let delDia = null;
+    $("diasCaza").replaceChildren(...[...diasDe(h)].map(([k, ii]) => {
+      const m = Caza.mejor(h, ii), b = crear("button");
+      if (k === actual) delDia = m;
+      b.type = "button"; b.setAttribute("aria-pressed", k === actual);
+      const n = crear("strong", String(Math.round(Math.max(0, m.v))));
+      n.style.borderBottomColor = "rgb(" + color("caza", Math.max(1.5, m.v)).slice(0, 3).map(Math.round) + ")";
+      b.append(crear("span", k === hoy ? "Hoy" : fecha(h.time[ii[0]], { weekday: "short" })), n, crear("small", m.v < 1.5 ? "–" : soloHora(h.time[m.i])));
+      b.title = Caza.nivel(m.v) + ", mejor hora " + soloHora(h.time[m.i]);
+      b.onclick = () => { detener(); irA(Math.max(0, horas.indexOf(h.time[m.i]))); };
+      return b;
+    }));
+    const v = Caza.puntaje(h, i);
+    window.LUGAR_ACTUAL = { dia: fecha(horas[paso], { day: "numeric", month: "long", year: "numeric" }), lugar: ciudad.nombre, puntaje: delDia ? sobre10(Math.max(0, delDia.v)) : "–" };
+    $("resumenCaza").textContent = v == null ? "Sin datos para esta hora." :
+      nombreDia(horas[paso]) + ", " + soloHora(horas[paso]) + ": " + Caza.nivel(v).toLowerCase() + " (" + sobre10(v) + ")." +
+      (delDia && delDia.v >= 1.5 && delDia.i !== i ? " La mejor hora del día es a las " + soloHora(h.time[delDia.i]) + ", con " + sobre10(delDia.v) + "." : "");
+    $("porque").replaceChildren(...Caza.porque(h, i).map(([n, val, estado, texto]) => {
+      const li = crear("li"); li.dataset.estado = estado;
+      li.append(crear("b", { "A favor": "✓", "A medias": "~", "En contra": "✗" }[estado]), crear("strong", n), " " + val + ". " + texto);
+      li.firstChild.title = estado; li.firstChild.setAttribute("aria-label", estado);
+      return li;
+    }));
+    const m = Caza.movimiento(h, i), de = (n, f) => h[n] && h[n][i] != null ? f(h[n][i]) : "–";
+    const sol = datosCiudad.daily && datosCiudad.daily.sunset.find(t => claveDia(t) === actual), r = CAPAS.rayos.valor(h, i);
+    const datos = [
+      ["Las tormentas irían", m ? "hacia el " + rumbo(m.hacia) + ", a " + Math.round(m.kmh) + " km/h" : "–"],
+      ["Rayos previstos", r == null ? "–" : nivelRayos(r)],
+      ["Base de las nubes de tormenta", de("convective_cloud_base", x => x > 0 ? "a unos " + x.toLocaleString("es", { maximumFractionDigits: 0 }) + " m" : "no se prevén")],
+      ["Nubes bajas que tapan la vista", de("cloud_cover_low", x => Math.round(x) + " %")],
+      ["Visibilidad", de("visibility", x => Math.round(x / 1000) + " km")],
+      ["Puesta del sol", sol ? soloHora(sol) : "–"]
+    ];
+    $("datosCaza").replaceChildren(...datos.map(([n, x]) => { const d = crear("div"); d.append(crear("dt", n), crear("dd", x)); return d; }));
+  }
+
+  // ---------- Oportunidades alrededor ----------
+  // 1. Mira 24 puntos a unos 80 km entre sí, alrededor del lugar elegido.
+  // 2. Si no hay nada cerca, usa los puntos que ya se bajaron para pintar el mapa.
+  // 3. Si tampoco hay, busca en tres anillos más lejanos. Solo en ese caso gasta más.
+  const marcaZona = L.circleMarker([0, 0], { radius: 13, color: "#16243a", weight: 3, fill: false, interactive: false });
+  const CERCA = CONFIG.distanciaCerca, LEJOS = [1500, 2200, 3000];
+
+  function puntosCerca(c) {
+    const p = [];
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (i || j) {
+      const lat = Math.max(-84, Math.min(84, c.lat + j * 80 / 111));
+      p.push({ lat, lon: c.lon + i * 80 / (111 * Math.max(0.1, Math.cos(lat * Math.PI / 180))) });
+    }
+    return p;
+  }
+  // Las mejores horas de cada día en cada punto, si llegan al puntaje mínimo
+  function oportunidades(c, datos) {
+    const lista = [];
+    for (const d of datos) {
+      if (d.elevation === 0) continue; // casi siempre es mar
+      const lugar = { lat: d.hourly.lat, lon: d.hourly.lon }, a = Caza.distancia(c, lugar);
+      for (const [dia, ii] of diasDe(d.hourly)) {
+        const m = Caza.mejor(d.hourly, ii);
+        if (m.v >= CONFIG.puntajeMinimo) lista.push({ v: m.v, t: d.hourly.time[m.i], dia, km: a.km, grados: a.grados, ...lugar });
+      }
+    }
+    return lista;
+  }
+  // Elige sin repetir: ni el mismo día en puntos vecinos, ni más de dos por día
+  function elegir(lista, cuantas, separacion) {
+    const r = [];
+    for (const z of lista) if (r.length < cuantas && r.filter(e => e.dia === z.dia).length < 2 && r.every(e => e.dia !== z.dia || Caza.distancia(e, z).km > separacion)) r.push(z);
+    return r;
+  }
+  function filaZona(z) {
+    const li = crear("li"), b = crear("button", null, "enlace");
+    let cerca = null, dist = 80; // la ciudad conocida más cercana, para ubicarse
+    for (const g of GEO.ciudades) {
+      if (Math.abs(g[3] - z.lat) > 0.75) continue;
+      const x = Caza.distancia(z, { lat: g[3], lon: g[4] }).km;
+      if (x < dist) { dist = x; cerca = g[0]; }
+    }
+    b.type = "button";
+    b.append(crear("strong", sobre10(z.v)), " " + nombreDia(z.t) + " a las " + soloHora(z.t) + ", " +
+      (z.km < 25 ? "acá mismo" : "a " + (Math.round(z.km / 10) * 10).toLocaleString("es") + " km al " + rumbo(z.grados) + (cerca ? ", por la zona de " + cerca : "")));
+    b.onclick = () => {
+      detener();
+      marcaZona.setLatLng([z.lat, z.lon]).addTo(mapa);
+      irA(Math.max(0, horas.indexOf(z.t)));
+      if (!mapa.getBounds().pad(-0.15).contains([z.lat, z.lon])) mapa.panTo([z.lat, z.lon]);
+    };
+    li.append(b); return li;
+  }
+  async function buscarOportunidades(turno) {
+    const c = ciudad;
+    const escribir = (texto, zonas) => { $("textoZonas").textContent = texto; $("zonas").replaceChildren(...zonas.map(filaZona)); };
+    marcaZona.remove();
+    escribir("Buscando alrededor…", []);
+    try {
+      const vecinos = await Clima.grilla(puntosCerca(c));
+      if (turno !== pedido) return;
+      const todas = oportunidades(c, [datosCiudad].concat(vecinos, zona.datos));
+      const cerca = elegir(todas.filter(z => z.km <= CERCA).sort((a, b) => b.v - a.v), 5, 120);
+      const aviso = " Las horas son las de " + (c.nombre === "Punto elegido" ? "ese punto" : c.nombre) + ".";
+      if (cerca.length) return escribir("Las mejores a menos de " + CERCA + " km, en los próximos " + CONFIG.dias + " días." + aviso, cerca);
+      let lejos = todas.filter(z => z.km > CERCA && z.km <= LEJOS[2]);
+      if (!lejos.length) {
+        escribir("Nada cerca. Buscando más lejos…", []);
+        const anillos = [];
+        for (const km of LEJOS) for (let k = 0; k < 16; k++) {
+          const p = Caza.destino(c, km, k * 22.5);
+          if (Math.abs(p.lat) < 80) anillos.push(p);
+        }
+        const d = await Clima.grilla(anillos);
+        if (turno !== pedido) return;
+        lejos = oportunidades(c, d);
+      }
+      const n = elegir(lejos.sort((a, b) => a.km - b.km || b.v - a.v), 3, 300);
+      escribir(n.length ? "No hay oportunidades a menos de " + CERCA + " km en los próximos " + CONFIG.dias + " días. Estas son las más cercanas que encontré." + aviso
+        : "No encontré oportunidades a menos de " + LEJOS[2].toLocaleString("es") + " km en los próximos " + CONFIG.dias + " días.", n);
+    } catch (e) { if (turno === pedido) escribir("No se pudo buscar alrededor. " + e.message, []); }
+    finally { mostrarConsumo(); }
   }
 
   // Doce barras: cuántos rayos caen en la ciudad en cada mes del año
@@ -363,12 +503,13 @@
       return;
     }
     const c = CAPAS[capa], h = datosCiudad.hourly, W = 310, H = 118, arriba = 10, abajo = 98, izq = 30;
-    $("tituloGrafico").textContent = c.nombre + " en " + ciudad.nombre + (capa === "tormenta" ? " (0 a 100)" : " (" + c.unidad + ")");
+    $("tituloGrafico").textContent = c.nombre + " en " + ciudad.nombre + " (" + (c.rotulo || c.unidad) + ")";
     const d0 = Math.round((horas[0] - h.time[0]) / 3600);
     const v = horas.map((t, i) => c.valor(h, d0 + i)), buenos = v.filter(x => x != null);
     if (!buenos.length) { $("grafico").textContent = "Sin datos para este lugar."; return; }
-    let min = c.minimo != null ? c.minimo : Math.floor(Math.min(...buenos) / 5) * 5;
-    let max = c.maximo != null ? c.maximo : Math.max(capa === "lluvia" ? 2 : min + 5, Math.ceil(Math.max(...buenos) / (capa === "lluvia" ? 2 : 5)) * (capa === "lluvia" ? 2 : 5));
+    const salto = capa === "lluvia" ? 2 : capa === "cape" ? 500 : 5; // de a cuánto crece la escala
+    const min = c.minimo != null ? c.minimo : Math.floor(Math.min(...buenos) / salto) * salto;
+    const max = c.maximo != null ? c.maximo : Math.max(min + salto, Math.ceil(Math.max(...buenos) / salto) * salto);
     const X = i => izq + i * (W - izq - 4) / (v.length - 1), Y = z => abajo - (z - min) / (max - min) * (abajo - arriba);
     let s = "";
     [min, (min + max) / 2, max].forEach(m => { s += `<line x1="${izq}" x2="${W}" y1="${Y(m)}" y2="${Y(m)}" stroke="#e3e8ed"/><text x="${izq - 5}" y="${Y(m) + 4}" text-anchor="end">${m.toLocaleString("es")}</text>`; });
@@ -385,7 +526,7 @@
     const cual = e => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(v.length - 1, Math.round(((e.clientX - r.left) / r.width * W - izq) / (W - izq - 4) * (v.length - 1)))); };
     svg.onmousemove = e => {
       const i = cual(e), g = $("globo"); g.hidden = false;
-      g.textContent = fecha(horas[i], { weekday: "short", hour: "2-digit", minute: "2-digit" }) + ": " + formato(capa, v[i]) + (capa === "tormenta" ? "" : " ") + c.unidad;
+      g.textContent = fecha(horas[i], { weekday: "short", hour: "2-digit", minute: "2-digit" }) + ": " + formato(capa, v[i]) + (c.unidad[0] === "/" ? "" : " ") + c.unidad;
       g.style.left = Math.max(22, Math.min(78, X(i) / W * 100)) + "%";
     };
     svg.onmouseleave = () => { $("globo").hidden = true; };
@@ -452,7 +593,11 @@
   $("mes").onchange = e => elegirMes(+e.target.value);
 
   // ---------- Capas y leyenda ----------
-  for (const k in CAPAS) {
+  const grupos = [...new Set(Object.values(CAPAS).map(c => c.grupo))];
+  const orden = grupos.flatMap(g => Object.keys(CAPAS).filter(k => CAPAS[k].grupo === g));
+  let grupo = "";
+  for (const k of orden) {
+    if (CAPAS[k].grupo !== grupo) $("listaCapas").append(crear("div", grupo = CAPAS[k].grupo, "grupo"));
     const b = crear("button", CAPAS[k].nombre); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.capa = k;
     b.onclick = () => elegirCapa(k);
     $("listaCapas").append(b);
@@ -460,14 +605,14 @@
   $("listaCapas").onkeydown = e => {
     const s = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!s) return;
     e.preventDefault();
-    const ks = Object.keys(CAPAS); elegirCapa(ks[(ks.indexOf(capa) + s + ks.length) % ks.length]);
+    elegirCapa(orden[(orden.indexOf(capa) + s + orden.length) % orden.length]);
     document.querySelector("#listaCapas [aria-checked=true]").focus();
   };
   function elegirCapa(k) {
     capa = k;
     document.querySelectorAll("#listaCapas button").forEach(b => { const si = b.dataset.capa === k; b.setAttribute("aria-checked", si); b.tabIndex = si ? 0 : -1; });
     const c = CAPAS[k], e = CONFIG.colores[k], a = e[0][0], z = e[e.length - 1][0], pct = v => 100 * (v - a) / (z - a);
-    $("nombreCapa").textContent = c.nombre + (k === "tormenta" ? " (índice de 0 a 100)" : " (" + c.unidad + ")");
+    $("nombreCapa").textContent = c.nombre + " (" + (c.rotulo || c.unidad) + ")";
     // En la leyenda los colores van separados por igual, para que se lean bien
     $("barra").style.background = "linear-gradient(90deg," + e.map((x, i) => x[1] + " " + 100 * i / (e.length - 1) + "%").join(",") + ")";
     $("marcas").replaceChildren(...e.map((x, i) => { const s = crear("span", x[0].toLocaleString("es")); s.style.left = 100 * i / (e.length - 1) + "%"; return s; }));

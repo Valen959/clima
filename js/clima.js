@@ -4,10 +4,17 @@
 window.Clima = (function () {
   const PRONOSTICO = "https://api.open-meteo.com/v1/forecast";
   const BUSCADOR = "https://geocoding-api.open-meteo.com/v1/search";
-  // Son 10 variables: con más de 10, cada lugar gasta más de una consulta.
-  const VARIABLES = ["temperature_2m", "precipitation", "cloud_cover", "pressure_msl",
-    "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "cape",
+  // Lo que se pide para cada punto del mapa. Hasta 10 variables cada punto gasta
+  // una consulta; con más, gasta un poco más (11 variables = 1,1 consultas).
+  const VARIABLES_MAPA = ["temperature_2m", "precipitation", "cloud_cover", "pressure_msl",
+    "wind_speed_10m", "wind_direction_10m", "cape", "convective_inhibition", "dew_point_2m",
     "wind_speed_500hPa", "wind_direction_500hPa"];
+  // Datos extra que solo se piden para la ciudad elegida
+  const VARIABLES_CIUDAD = VARIABLES_MAPA.concat(["wind_gusts_10m", "cloud_cover_low", "visibility", "convective_cloud_base",
+    "wind_speed_850hPa", "wind_direction_850hPa", "wind_speed_700hPa", "wind_direction_700hPa"]);
+  const gasto = (lugares, variables) => Math.ceil(lugares * Math.max(1, variables.length / 10));
+  // Anota en los datos de cada lugar dónde queda: hace falta para saber si es de día
+  const ubicar = d => { d.hourly.lat = d.latitude; d.hourly.lon = d.longitude; return d; };
   const UNA_HORA = 3600 * 1000;
   const guardados = new Map(); // evita pedir dos veces lo mismo
 
@@ -39,23 +46,23 @@ window.Clima = (function () {
     try { localStorage.setItem("consultas", JSON.stringify({ dia: new Date().toISOString().slice(0, 10), n: usadas() + n })); } catch (e) {}
   }
 
-  function direccion(lats, lons, zona) {
+  function direccion(lats, lons, zona, variables) {
     return PRONOSTICO + "?latitude=" + lats.join(",") + "&longitude=" + lons.join(",") +
-      "&hourly=" + VARIABLES.join(",") + "&forecast_days=" + CONFIG.dias +
+      "&hourly=" + variables.join(",") + "&forecast_days=" + CONFIG.dias +
       "&timeformat=unixtime&timezone=" + zona;
   }
 
   // Pronóstico exacto de un lugar, en su propia hora local
-  function lugar(lat, lon) {
-    return pedir(direccion([lat.toFixed(3)], [lon.toFixed(3)], "auto"), 1);
+  async function lugar(lat, lon) {
+    return ubicar(await pedir(direccion([lat.toFixed(3)], [lon.toFixed(3)], "auto", VARIABLES_CIUDAD) + "&daily=sunrise,sunset", gasto(1, VARIABLES_CIUDAD)));
   }
 
   // Pronóstico de muchos puntos a la vez, para pintar el mapa
   async function grilla(puntos) {
     const lats = puntos.map(p => p.lat.toFixed(2));
     const lons = puntos.map(p => ((((p.lon + 180) % 360) + 360) % 360 - 180).toFixed(2));
-    const d = await pedir(direccion(lats, lons, "GMT"), puntos.length);
-    return Array.isArray(d) ? d : [d];
+    const d = await pedir(direccion(lats, lons, "GMT", VARIABLES_MAPA), gasto(puntos.length, VARIABLES_MAPA));
+    return (Array.isArray(d) ? d : [d]).map(ubicar);
   }
 
   const simple = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
