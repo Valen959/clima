@@ -33,35 +33,75 @@ function nivelTormenta(v) {
   return v < 15 ? "Muy bajo" : v < 35 ? "Bajo" : v < 60 ? "Moderado" : v < 80 ? "Alto" : "Muy alto";
 }
 
+// RAYOS PREVISTOS por hora, cada 100 km² (un cuadrado de 10 km de lado).
+// Es una estimación nuestra con una fórmula publicada por científicos:
+//     rayos = 1,3e-11 x CAPE x lluvia      (Romps y otros, revista Science, 2014)
+// La idea: la energía del aire (CAPE) multiplicada por el agua que cae da la
+// potencia de la tormenta, y una parte pequeña de esa potencia se vuelve rayos.
+// Se ajustó con rayos que llegan al suelo en Estados Unidos. Sobre el mar suele dar de más.
+function rayosPrevistos(h, i) {
+  const lluvia = h.precipitation[i]; // mm caídos en la última hora
+  if (lluvia == null || h.cape[i] == null) return null;
+  // La tormenta gasta la energía, por eso miramos también la hora anterior
+  const cape = Math.max(h.cape[i], (i > 0 && h.cape[i - 1]) || 0);
+  // 1,3e-11 por m² y por segundo equivale a 0,0013 cada 100 km² y por hora
+  return 0.0013 * cape * lluvia;
+}
+
+function nivelRayos(v) {
+  return v < 0.3 ? "Casi nulo" : v < 2 ? "Aislados" : v < 8 ? "Algunos" : v < 20 ? "Frecuentes" : "Muchos";
+}
+
+// De dónde sale cada dato. Se muestra debajo de la leyenda y en "Fuentes de los datos".
+const OPEN_METEO = { texto: "pronóstico de Open-Meteo, que reúne modelos de servicios meteorológicos de varios países", enlace: "https://open-meteo.com/en/docs" };
+
 window.CAPAS = {
   temperatura: {
     nombre: "Temperatura", unidad: "°C", decimales: 0,
+    fuente: OPEN_METEO,
     valor: (h, i) => h.temperature_2m[i],
     explica: "Es la temperatura del aire a 2 metros del suelo y a la sombra. Buscá dónde los colores cambian de golpe: ahí suele haber un frente, el borde entre una masa de aire frío y una de aire cálido."
   },
   lluvia: {
     nombre: "Precipitaciones", unidad: "mm/h", decimales: 1, barras: true, minimo: 0,
+    fuente: OPEN_METEO,
     valor: (h, i) => h.precipitation[i],
     explica: "Un milímetro es un litro de agua por metro cuadrado. Menos de 1 mm por hora es llovizna; más de 10 ya es un chaparrón fuerte. El modelo acierta mejor si va a llover que cuánto y dónde exactamente."
   },
   nubes: {
     nombre: "Nubosidad", unidad: "%", decimales: 0, minimo: 0, maximo: 100,
+    fuente: OPEN_METEO,
     valor: (h, i) => h.cloud_cover[i],
     explica: "Qué parte del cielo está tapada. De noche las nubes funcionan como una frazada: con cielo despejado el suelo pierde calor y la mañana amanece más fría."
   },
   presion: {
     nombre: "Presión", unidad: "hPa", decimales: 0,
+    fuente: OPEN_METEO,
     valor: (h, i) => h.pressure_msl[i],
     explica: "Es el peso del aire, corregido como si todos estuviéramos al nivel del mar. Lo normal es 1013 hPa. En las bajas el aire sube y forma nubes; en las altas baja y despeja. Si la presión cae rápido, se acerca un cambio."
   },
   viento: {
     nombre: "Viento", unidad: "km/h", decimales: 0, minimo: 0,
+    fuente: OPEN_METEO,
     valor: (h, i) => h.wind_speed_10m[i],
     explica: "Velocidad media a 10 metros de altura. Las flechas muestran hacia dónde va, pero el viento se nombra por el lugar de donde viene. En el hemisferio sur gira alrededor de las bajas como las agujas del reloj; en el norte, al revés."
   },
   tormenta: {
     nombre: "Riesgo de tormenta", unidad: "/100", decimales: 0, minimo: 0, maximo: 100,
     valor: indiceTormenta, nivel: nivelTormenta,
+    fuente: { texto: "cálculo propio con datos de Open-Meteo (CAPE, viento y lluvia)", enlace: "https://open-meteo.com/en/docs" },
     explica: "Un índice propio que combina la energía del aire (CAPE), el cambio del viento con la altura y la lluvia prevista. No es una probabilidad ni una alerta: para decidir algo importante, mirá siempre el servicio meteorológico oficial."
+  },
+  rayos: {
+    nombre: "Rayos previstos", unidad: "por hora cada 100 km²", decimales: 1, minimo: 0,
+    valor: rayosPrevistos, nivel: nivelRayos,
+    fuente: { texto: "estimación propia con datos de Open-Meteo y la fórmula de Romps y otros (Science, 2014)", enlace: "https://escholarship.org/uc/item/0x75w0pj" },
+    explica: "Cuántos rayos podrían caer en una hora dentro de un cuadrado de 10 km de lado. Se estima multiplicando la energía del aire (CAPE) por la lluvia prevista. No es el mismo cálculo que usa Windy, así que pueden no coincidir, y sobre el mar suele dar de más. No sirve para decidir si estás a salvo: si oís un trueno, entrá a un edificio o a un auto cerrado."
+  },
+  rayosMes: {
+    nombre: "Rayos: promedio del mes", unidad: "por mes cada 100 km²", decimales: 1, minimo: 0,
+    historica: true, // no es un pronóstico: es el promedio de muchos años
+    fuente: { texto: "WGLC, de Kaplan y Lau, con rayos detectados por la red WWLLN entre 2010 y 2025", enlace: "https://doi.org/10.5281/zenodo.20277101" },
+    explica: "Cuántos rayos caen por mes, en promedio, dentro de un cuadrado de 10 km de lado. No es un pronóstico: sirve para saber qué zonas son las más eléctricas y en qué época. Buscá el lago de Maracaibo, en Venezuela, uno de los lugares con más rayos del planeta."
   }
 };

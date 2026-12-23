@@ -117,9 +117,50 @@
   const imagen = L.imageOverlay("data:,", [[0, 0], [1, 1]], { pane: "colores", opacity: CONFIG.opacidad, interactive: false });
   const isobaras = L.layerGroup().addTo(mapa), flechas = L.layerGroup().addTo(mapa);
 
+  // ---------- Promedio histórico de rayos ----------
+  // El archivo pesa 1,6 MB, así que se baja recién cuando alguien elige esa capa.
+  let historia = null, mes = new Date().getMonth();
+  function traerHistoria() {
+    if (traerHistoria.promesa) return traerHistoria.promesa;
+    return traerHistoria.promesa = new Promise((bien, mal) => {
+      const s = crear("script"); s.src = "datos/rayos.js";
+      s.onerror = mal;
+      s.onload = () => {
+        const im = new Image();
+        im.onerror = mal;
+        im.onload = () => {
+          const c = crear("canvas"); c.width = im.width; c.height = im.height;
+          const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+          const p = g.getImageData(0, 0, c.width, c.height).data;
+          historia = new Float32Array(p.length / 4);
+          for (let i = 0; i < historia.length; i++) historia[i] = 0.1 * (Math.pow(10, p[i * 4] / 60) - 1);
+          bien();
+        };
+        im.src = window.RAYOS_MES;
+      };
+      document.head.append(s);
+    }).catch(() => { traerHistoria.promesa = null; aviso("No se pudieron traer los datos históricos de rayos.", 5000); });
+  }
+  // Rayos por mes cada 100 km² en un punto, mezclando las cuatro celdas vecinas
+  function rayosDelMes(m, lat, lon) {
+    const x = (((lon + 180) % 360 + 360) % 360) * 2 - 0.5, y = Math.max(0, Math.min(358.99, (90 - lat) * 2 - 0.5));
+    const x0 = Math.floor(x), y0 = Math.floor(y), tx = x - x0, ty = y - y0;
+    const v = (i, j) => historia[(m * 360 + j) * 720 + (i + 720) % 720];
+    return (v(x0, y0) * (1 - tx) + v(x0 + 1, y0) * tx) * (1 - ty) + (v(x0, y0 + 1) * (1 - tx) + v(x0 + 1, y0 + 1) * tx) * ty;
+  }
+  function campoHistorico(ancho, alto) {
+    const r = new Float32Array(ancho * alto), y0 = mercator(zona.norte), y1 = mercator(zona.sur);
+    for (let j = 0; j < alto; j++) {
+      const lat = inversa(y0 + (y1 - y0) * (j + 0.5) / alto);
+      for (let i = 0; i < ancho; i++) r[j * ancho + i] = rayosDelMes(mes, lat, zona.oeste + (zona.este - zona.oeste) * (i + 0.5) / ancho);
+    }
+    return r;
+  }
+
   function pintar() {
     if (!zona) return;
-    const z = campo(capa, tela.width, tela.height), img = pincel.createImageData(tela.width, tela.height);
+    if (CAPAS[capa].historica && !historia) { imagen.remove(); return; }
+    const z = CAPAS[capa].historica ? campoHistorico(tela.width, tela.height) : campo(capa, tela.width, tela.height), img = pincel.createImageData(tela.width, tela.height);
     for (let i = 0; i < z.length; i++) {
       if (isNaN(z[i])) continue; // sin datos: transparente
       const c = color(capa, z[i]);
@@ -251,7 +292,9 @@
     $("guardar").textContent = esFavorita(ciudad) ? "Guardada ✓" : "Guardar";
     const h = datosCiudad.hourly, i = indiceCiudad(), lista = [];
     for (const k in CAPAS) {
+      if (CAPAS[k].historica) continue;
       const v = CAPAS[k].valor(h, i);
+      if (k === "rayos" && v != null) { lista.push([CAPAS[k].nombre, nivelRayos(v), " " + formato(k, v) + "/h cada 100 km²"]); continue; }
       let extra = " " + CAPAS[k].unidad;
       if (k === "viento" && h.wind_direction_10m[i] != null) extra += " del " + rumbo(h.wind_direction_10m[i]);
       if (k === "tormenta" && v != null) { lista.push([CAPAS[k].nombre, nivelTormenta(v), " " + Math.round(v) + "/100"]); continue; }
@@ -264,7 +307,25 @@
     dibujarGrafico();
   }
 
+  // Doce barras: cuántos rayos caen en la ciudad en cada mes del año
+  function dibujarMeses() {
+    const W = 310, abajo = 98, v = MESES.map((n, m) => rayosDelMes(m, ciudad.lat, ciudad.lon)), max = Math.max(...v, 0.1);
+    $("tituloGrafico").textContent = "Rayos por mes en " + ciudad.nombre + " (cada 100 km²)";
+    const s = v.map((z, m) => {
+      const x = 4 + m * 25.5, alto = z / max * 78;
+      return `<g><title>${MESES[m]}: ${formato("rayosMes", z)}</title><rect x="${x}" y="4" width="25" height="110" fill="transparent"/><rect x="${x + 2}" y="${abajo - alto}" width="20" height="${alto}" rx="2" fill="${m === mes ? "#16243a" : "#1f5fae"}" opacity="${m === mes ? 1 : 0.55}"/>` +
+        (m === mes || z === max ? `<text x="${x + 12}" y="${abajo - alto - 4}" text-anchor="middle">${formato("rayosMes", z)}</text>` : "") +
+        `<text x="${x + 12}" y="112" text-anchor="middle">${MESES[m][0].toUpperCase()}</text></g>`;
+    }).join("");
+    $("grafico").innerHTML = `<svg viewBox="0 0 ${W} 118" role="img" aria-label="Rayos promedio de cada mes">${s}<line x1="0" x2="${W}" y1="${abajo}" y2="${abajo}" stroke="#9aa7b5"/></svg>`;
+    [...$("grafico").querySelectorAll("g")].forEach((g, m) => { g.onclick = () => elegirMes(m); });
+  }
+
   function dibujarGrafico() {
+    if (CAPAS[capa].historica) {
+      if (historia) dibujarMeses(); else { $("tituloGrafico").textContent = CAPAS[capa].nombre; $("grafico").textContent = "Trayendo los datos…"; }
+      return;
+    }
     const c = CAPAS[capa], h = datosCiudad.hourly, W = 310, H = 118, arriba = 10, abajo = 98, izq = 30;
     $("tituloGrafico").textContent = c.nombre + " en " + ciudad.nombre + (capa === "tormenta" ? " (0 a 100)" : " (" + c.unidad + ")");
     const d0 = Math.round((horas[0] - h.time[0]) / 3600);
@@ -333,6 +394,27 @@
   };
   $("cursor").oninput = e => { detener(); irA(+e.target.value); };
 
+  // ---------- Fuentes ----------
+  function enlaceFuente(f) {
+    const a = crear("a", f.texto); a.href = f.enlace; a.target = "_blank"; a.rel = "noopener"; return a;
+  }
+  const otras = [
+    ["Buscador de ciudades", { texto: "GeoNames, a través de Open-Meteo", enlace: "https://www.geonames.org/" }],
+    ["Costas, límites y nombres del mapa", { texto: "Natural Earth, de dominio público", enlace: "https://www.naturalearthdata.com/" }],
+    ["Licencias", { texto: "Open-Meteo: CC BY 4.0. Rayos históricos (WGLC): CC BY-SA 4.0, en una versión reducida para este sitio", enlace: "https://creativecommons.org/licenses/" }]
+  ];
+  for (const [n, f] of Object.values(CAPAS).map(c => [c.nombre, c.fuente]).concat(otras)) {
+    const dd = crear("dd"); dd.append(enlaceFuente(f));
+    $("listaFuentes").append(crear("dt", n), dd);
+  }
+
+  // ---------- Mes (para el promedio de rayos) ----------
+  const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  MESES.forEach((n, i) => { const o = crear("option", n); o.value = i; $("mes").append(o); });
+  function elegirMes(m) { mes = m; $("mes").value = m; pintar(); mostrarCiudad(); }
+  $("mes").value = mes;
+  $("mes").onchange = e => elegirMes(+e.target.value);
+
   // ---------- Capas y leyenda ----------
   for (const k in CAPAS) {
     const b = crear("button", CAPAS[k].nombre); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.capa = k;
@@ -354,6 +436,10 @@
     $("barra").style.background = "linear-gradient(90deg," + e.map((x, i) => x[1] + " " + 100 * i / (e.length - 1) + "%").join(",") + ")";
     $("marcas").replaceChildren(...e.map((x, i) => { const s = crear("span", x[0].toLocaleString("es")); s.style.left = 100 * i / (e.length - 1) + "%"; return s; }));
     $("explica").textContent = c.explica;
+    $("fuente").replaceChildren("Fuente: ", enlaceFuente(c.fuente), ".");
+    // El promedio del mes no cambia hora por hora: en vez de la barra de tiempo se elige el mes
+    $("elegirMes").hidden = !c.historica; $("tiempo").hidden = !!c.historica;
+    if (c.historica) { detener(); if (!historia) traerHistoria().then(() => { pintar(); mostrarCiudad(); }); }
     pintar(); mostrarCiudad();
   }
   $("queEs").onclick = () => { const v = $("explica").hidden; $("explica").hidden = !v; $("queEs").setAttribute("aria-expanded", v); };

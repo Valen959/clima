@@ -5,7 +5,8 @@
 window.CONFIG = {
   titulo: "El clima de Valentino",
 
-  // Capa que se ve al abrir: temperatura, lluvia, nubes, presion, viento o tormenta
+  // Capa que se ve al abrir: temperatura, lluvia, nubes, presion, viento,
+  // tormenta, rayos o rayosMes
   capaInicial: "temperatura",
 
   // Qué tan cerca se ve el mapa al elegir una ciudad (3 = continente, 9 = muy cerca)
@@ -32,6 +33,8 @@ window.CONFIG = {
     nubes:       [[0,"#6f7c8c00"],[25,"#c3cad233"],[60,"#a3adb9"],[100,"#5d6978"]],
     presion:     [[980,"#5b2a86"],[1000,"#a98bc9"],[1013,"#f1efe9"],[1025,"#7fb79a"],[1045,"#1c6446"]],
     viento:      [[0,"#e6f3f1"],[15,"#a8d8d0"],[35,"#4fa79e"],[60,"#1d6f6d"],[100,"#0a3a40"]],
-    tormenta:    [[0,"#ffd35c00"],[15,"#ffe59a"],[35,"#fbb03b"],[60,"#e4572e"],[100,"#7a0f2b"]]
+    tormenta:    [[0,"#ffd35c00"],[15,"#ffe59a"],[35,"#fbb03b"],[60,"#e4572e"],[100,"#7a0f2b"]],
+    rayos:       [[0,"#ffe14d00"],[0.3,"#fff0a3"],[2,"#ffd21f"],[8,"#f08a24"],[20,"#c2386b"],[50,"#4b1470"]],
+    rayosMes:    [[0,"#ffe14d00"],[1,"#fff0a3"],[5,"#ffd21f"],[20,"#f08a24"],[80,"#c2386b"],[300,"#4b1470"]]
   }
 };

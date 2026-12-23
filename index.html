@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>El clima de Valentino</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="estilos.css?v=2">
 </head>
 <body>
 <aside id="panel">
@@ -27,9 +27,13 @@
     <table id="semana"><thead><tr><th>Día</th><th>Mín</th><th>Máx</th><th>Lluvia</th><th>Ráfagas</th></tr></thead><tbody></tbody></table>
   </section>
   <p id="bienvenida">Buscá una ciudad de cualquier parte del mundo, o hacé clic en un punto del mapa.</p>
+  <details id="fuentes">
+    <summary>Fuentes de los datos</summary>
+    <dl id="listaFuentes"></dl>
+  </details>
   <footer>
     <p id="consumo"></p>
-    <p>Datos: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> (CC BY 4.0). Ciudades: GeoNames. Mapa: Natural Earth.</p>
+    <p><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
     <p>No reemplaza a las alertas oficiales.</p>
   </footer>
 </aside>
@@ -45,7 +49,9 @@
   <button id="recargar" type="button" hidden>Cargar el clima de esta zona</button>
   <div id="aviso" role="status" hidden></div>
   <div id="pie">
-    <div id="leyenda"><div class="fila"><strong id="nombreCapa"></strong><button id="queEs" type="button" aria-expanded="false">¿Qué significa esto?</button></div><div id="barra"></div><div id="marcas"></div></div>
+    <div id="leyenda"><div class="fila"><strong id="nombreCapa"></strong><button id="queEs" type="button" aria-expanded="false">¿Qué significa esto?</button></div><div id="barra"></div><div id="marcas"></div>
+      <p id="fuente"></p>
+      <label id="elegirMes" hidden>Mes <select id="mes"></select></label></div>
     <p id="explica" hidden></p>
     <div id="tiempo">
       <button id="animar" type="button" aria-label="Animar">▶</button>
@@ -54,10 +60,10 @@
   </div>
 </main>
 <script src="vendor/leaflet.js"></script>
-<script src="datos/geografia.js"></script>
-<script src="js/configuracion.js"></script>
-<script src="js/capas.js"></script>
-<script src="js/clima.js"></script>
-<script src="js/app.js"></script>
+<script src="datos/geografia.js?v=2"></script>
+<script src="js/configuracion.js?v=2"></script>
+<script src="js/capas.js?v=2"></script>
+<script src="js/clima.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>
