@@ -159,7 +159,7 @@
 
   function pintar() {
     if (!zona) return;
-    if (CAPAS[capa].historica && !historia) { imagen.remove(); return; }
+    if (CAPAS[capa].historica && !historia) { imagen.remove(); pintado = null; mostrarValor(); return; }
     const z = CAPAS[capa].historica ? campoHistorico(tela.width, tela.height) : campo(capa, tela.width, tela.height), img = pincel.createImageData(tela.width, tela.height);
     for (let i = 0; i < z.length; i++) {
       if (isNaN(z[i])) continue; // sin datos: transparente
@@ -167,10 +167,46 @@
       for (let j = 0; j < 4; j++) img.data[i * 4 + j] = c[j];
     }
     pincel.putImageData(img, 0, 0);
+    pintado = z;
+    mostrarValor();
     imagen.setUrl(tela.toDataURL()).setBounds([[zona.sur, zona.oeste], [zona.norte, zona.este]]).addTo(mapa);
     pintarIsobaras();
     pintarFlechas();
   }
+
+  // ---------- Valor junto al cursor ----------
+  // Usa los mismos números con los que se pintó el mapa. Entre los puntos de la
+  // grilla el valor es una mezcla de los vecinos: es aproximado.
+  let pintado = null, puntero = null; // puntero: último lugar del cursor
+  function mostrarValor() {
+    const g = $("valorCursor");
+    g.hidden = true;
+    if (!puntero || !pintado || !zona) return;
+    const { lat, lng } = puntero.latlng, A = tela.width, B = tela.height;
+    const y0 = mercator(zona.norte), y1 = mercator(zona.sur);
+    const x = Math.round((lng - zona.oeste) / (zona.este - zona.oeste) * (A - 1));
+    const y = Math.round((mercator(lat) - y0) / (y1 - y0) * (B - 1));
+    if (!(x >= 0 && x < A && y >= 0 && y < B)) return; // fuera de la zona cargada
+    const v = pintado[y * A + x], c = CAPAS[capa];
+    if (isNaN(v)) return;
+    let texto = formato(capa, v) + " " + c.unidad;
+    if (capa === "tormenta") texto = c.nivel(v) + " (" + Math.round(v) + "/100)";
+    else if (c.nivel) texto = c.nivel(v) + ": " + texto;
+    if (capa === "viento") {
+      // La dirección no se puede promediar como un número: se toma la del punto más cercano
+      const k = Math.round(y / (B - 1) * (NY - 1)) * NX + Math.round(x / (A - 1) * (NX - 1)), h = zona.datos[k].hourly;
+      const d = h.wind_direction_10m[Math.round((horas[paso] - h.time[0]) / 3600)];
+      if (d != null) texto += " del " + rumbo(d);
+    }
+    g.replaceChildren(crear("strong", texto), crear("small", c.nombre));
+    g.hidden = false;
+    // Si no entra a la derecha o abajo del cursor, se pasa al otro lado
+    const p = puntero.containerPoint, t = mapa.getSize();
+    g.style.left = (p.x + 18 + g.offsetWidth > t.x ? p.x - 14 - g.offsetWidth : p.x + 18) + "px";
+    g.style.top = (p.y + 18 + g.offsetHeight > t.y ? p.y - 12 - g.offsetHeight : p.y + 18) + "px";
+  }
+  mapa.on("mousemove", e => { puntero = e; mostrarValor(); });
+  mapa.on("mouseout movestart", () => { puntero = null; mostrarValor(); });
 
   // Isobaras: líneas que unen puntos de igual presión, cada 4 hPa
   function pintarIsobaras() {
