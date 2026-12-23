@@ -1,0 +1,451 @@
+// ============================================================
+//  APLICACIÓN: une el mapa, los datos y los controles.
+// ============================================================
+(function () {
+  const $ = id => document.getElementById(id);
+  const crear = (tipo, texto, clase) => {
+    const e = document.createElement(tipo);
+    if (texto != null) e.textContent = texto;
+    if (clase) e.className = clase;
+    return e;
+  };
+  const leer = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) || def; } catch (e) { return def; } };
+  const grabar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+  // ---------- Lo que la página recuerda mientras está abierta ----------
+  let capa = CAPAS[CONFIG.capaInicial] ? CONFIG.capaInicial : "temperatura";
+  let ciudad = null;        // { nombre, detalle, lat, lon }
+  let datosCiudad = null;   // pronóstico del lugar elegido
+  let zona = null;          // { puntos, xs, ys, datos, oeste, este, norte, sur }
+  let horas = [];           // horas del pronóstico, en segundos
+  let paso = 0;             // hora elegida en la barra de tiempo
+  let reloj = null;         // animación
+  let pedido = 0;           // para ignorar respuestas viejas
+
+  $("titulo").textContent = document.title = CONFIG.titulo;
+
+  // ---------- Mapa base ----------
+  const mapa = L.map("mapa", { minZoom: 3, maxZoom: 9, zoomControl: false, attributionControl: false,
+    maxBounds: [[-80, -540], [84, 540]], worldCopyJump: true }).setView([-15, -40], 3);
+  L.control.zoom({ position: "topleft", zoomInTitle: "Acercar", zoomOutTitle: "Alejar" }).addTo(mapa);
+  [["tierra", 210], ["colores", 300], ["bordes", 350], ["lineas", 420], ["rotulos", 450]].forEach(([n, z]) => {
+    mapa.createPane(n).style.zIndex = z;
+    mapa.getPane(n).style.pointerEvents = "none";
+  });
+  const lienzo = p => L.canvas({ pane: p, padding: 0.3 });
+  const lzTierra = lienzo("tierra"), lzBordes = lienzo("bordes"), lzLineas = lienzo("lineas");
+  const estilo = (r, p, o) => Object.assign({ renderer: r, pane: p, interactive: false }, o);
+  L.polygon(GEO.tierra, estilo(lzTierra, "tierra", { stroke: false, fillColor: "#f5f3ec", fillOpacity: 1 })).addTo(mapa);
+  L.polygon(GEO.lagos, estilo(lzTierra, "tierra", { stroke: false, fillColor: "#cfdde8", fillOpacity: 1 })).addTo(mapa);
+  L.polygon(GEO.tierra, estilo(lzBordes, "bordes", { fill: false, color: "#3d4c60", weight: 1 })).addTo(mapa);
+  L.polyline(GEO.paises, estilo(lzBordes, "bordes", { color: "#3d4c60", weight: 1.3 })).addTo(mapa);
+  const provincias = L.polyline(GEO.provincias, estilo(lzBordes, "bordes", { color: "#3d4c60", weight: 0.6, opacity: 0.6 }));
+
+  // Nombres de ciudades: solo los más importantes que entran sin pisarse
+  const rotulos = L.layerGroup().addTo(mapa);
+  function ponerRotulos() {
+    mapa.getZoom() >= 5 ? provincias.addTo(mapa) : provincias.remove();
+    rotulos.clearLayers();
+    const b = mapa.getBounds(), ocupados = [];
+    const agregar = (nombre, lat, lon) => {
+      const p = mapa.latLngToContainerPoint([lat, lon]);
+      const c = [p.x - 6, p.y - 10, p.x + 14 + nombre.length * 7, p.y + 10];
+      if (ocupados.some(o => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1])) return;
+      ocupados.push(c);
+      const html = crear("span"); if (ciudad && nombre === ciudad.nombre) html.style.paddingLeft = "12px"; else html.append(crear("i"));
+      html.append(nombre);
+      L.marker([lat, lon], { pane: "rotulos", interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "rotulo", html, iconSize: null, iconAnchor: [3, 9] }) }).addTo(rotulos);
+    };
+    if (ciudad) agregar(ciudad.nombre, ciudad.lat, ciudad.lon);
+    for (const c of GEO.ciudades) {
+      if (ocupados.length >= 28) break;
+      if (b.contains([c[3], c[4]])) agregar(c[0], c[3], c[4]);
+    }
+  }
+
+  // ---------- Colores ----------
+  const numero = hex => [1, 3, 5, 7].map(i => i < hex.length ? parseInt(hex.substr(i, 2), 16) : 255);
+  const escalas = {};
+  for (const k in CONFIG.colores) escalas[k] = CONFIG.colores[k].map(([v, c]) => [v, numero(c)]);
+  function color(k, v) {
+    const e = escalas[k];
+    if (v <= e[0][0]) return e[0][1];
+    for (let i = 1; i < e.length; i++) if (v <= e[i][0]) {
+      const t = (v - e[i - 1][0]) / (e[i][0] - e[i - 1][0]), a = e[i - 1][1], b = e[i][1];
+      return a.map((x, j) => x + (b[j] - x) * t);
+    }
+    return e[e.length - 1][1];
+  }
+
+  // ---------- Pintar el mapa ----------
+  // La grilla tiene pocos puntos; los píxeles del medio se calculan con una
+  // curva suave (Catmull-Rom) que pasa por los valores vecinos.
+  const curva = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  const mercator = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const inversa = y => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+  const NX = Math.max(3, CONFIG.columnas), NY = Math.max(3, CONFIG.filas);
+
+  function valoresGrilla(k) {
+    const c = CAPAS[k];
+    return zona.datos.map(d => {
+      const i = Math.round((horas[paso] - d.hourly.time[0]) / 3600);
+      const v = i < 0 ? null : c.valor(d.hourly, i);
+      return v == null ? NaN : v;
+    });
+  }
+  function campo(k, ancho, alto) {
+    const v = valoresGrilla(k), c = CAPAS[k], r = new Float32Array(ancho * alto);
+    const en = (x, y) => v[Math.min(NY - 1, Math.max(0, y)) * NX + Math.min(NX - 1, Math.max(0, x))];
+    for (let j = 0; j < alto; j++) {
+      const fy = j / (alto - 1) * (NY - 1), y = Math.min(NY - 2, Math.floor(fy)), ty = fy - y;
+      const filas = [];
+      for (let x = -1; x <= NX; x++) filas.push(curva(en(x, y - 1), en(x, y), en(x, y + 1), en(x, y + 2), ty));
+      for (let i = 0; i < ancho; i++) {
+        const fx = i / (ancho - 1) * (NX - 1), x = Math.min(NX - 2, Math.floor(fx));
+        let z = curva(filas[x], filas[x + 1], filas[x + 2], filas[x + 3], fx - x);
+        if (c.minimo != null) z = Math.max(c.minimo, z);
+        if (c.maximo != null) z = Math.min(c.maximo, z);
+        r[j * ancho + i] = z;
+      }
+    }
+    return r;
+  }
+
+  const tela = document.createElement("canvas"); tela.width = 240; tela.height = 180;
+  const pincel = tela.getContext("2d");
+  const imagen = L.imageOverlay("data:,", [[0, 0], [1, 1]], { pane: "colores", opacity: CONFIG.opacidad, interactive: false });
+  const isobaras = L.layerGroup().addTo(mapa), flechas = L.layerGroup().addTo(mapa);
+
+  function pintar() {
+    if (!zona) return;
+    const z = campo(capa, tela.width, tela.height), img = pincel.createImageData(tela.width, tela.height);
+    for (let i = 0; i < z.length; i++) {
+      if (isNaN(z[i])) continue; // sin datos: transparente
+      const c = color(capa, z[i]);
+      for (let j = 0; j < 4; j++) img.data[i * 4 + j] = c[j];
+    }
+    pincel.putImageData(img, 0, 0);
+    imagen.setUrl(tela.toDataURL()).setBounds([[zona.sur, zona.oeste], [zona.norte, zona.este]]).addTo(mapa);
+    pintarIsobaras();
+    pintarFlechas();
+  }
+
+  // Isobaras: líneas que unen puntos de igual presión, cada 4 hPa
+  function pintarIsobaras() {
+    isobaras.clearLayers();
+    if (!$("verIsobaras").checked) return;
+    const A = 72, B = 54, p = campo("presion", A, B);
+    const y0 = mercator(zona.norte), y1 = mercator(zona.sur);
+    const lugar = (x, y) => [inversa(y0 + (y1 - y0) * y / (B - 1)), zona.oeste + (zona.este - zona.oeste) * x / (A - 1)];
+    const validos = Array.from(p).filter(v => !isNaN(v));
+    if (!validos.length) return;
+    const desde = Math.ceil(Math.min(...validos) / 4) * 4, hasta = Math.max(...validos), carteles = [];
+    for (let n = desde; n <= hasta; n += 4) {
+      const tramos = [];
+      for (let y = 0; y < B - 1; y++) for (let x = 0; x < A - 1; x++) {
+        // En cada cuadradito vemos por qué lados cruza la línea
+        const e = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], cortes = [];
+        for (let k = 0; k < 4; k++) {
+          const a = e[k], b = e[(k + 1) % 4], va = p[a[1] * A + a[0]], vb = p[b[1] * A + b[0]];
+          if ((va < n) !== (vb < n)) { const t = (n - va) / (vb - va); cortes.push(lugar(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)); }
+        }
+        for (let k = 0; k + 1 < cortes.length; k += 2) tramos.push([cortes[k], cortes[k + 1]]);
+      }
+      if (!tramos.length) continue;
+      L.polyline(tramos, estilo(lzLineas, "lineas", { color: "#33264a", weight: n % 20 === 0 ? 2 : 1.1, opacity: 0.85 })).addTo(isobaras);
+      const vista = mapa.getBounds().pad(-0.12);
+      const libre = tramos.map(t => t[0]).filter(t => vista.contains(t)).find(t => {
+        const q = mapa.latLngToContainerPoint(t);
+        return !carteles.some(o => Math.abs(o.x - q.x) < 50 && Math.abs(o.y - q.y) < 24);
+      });
+      if (libre) {
+        carteles.push(mapa.latLngToContainerPoint(libre));
+        L.marker(libre, { pane: "rotulos", interactive: false, keyboard: false, icon: L.divIcon({ className: "isobara", html: String(n), iconSize: [30, 14] }) }).addTo(isobaras);
+      }
+    }
+  }
+
+  function pintarFlechas() {
+    flechas.clearLayers();
+    if (!$("verFlechas").checked) return;
+    zona.puntos.forEach((p, k) => {
+      const h = zona.datos[k].hourly, i = Math.round((horas[paso] - h.time[0]) / 3600);
+      const v = h.wind_speed_10m[i], d = h.wind_direction_10m[i];
+      if (v == null || d == null) return;
+      const largo = Math.min(34, 12 + v * 0.45), m = 20;
+      // La dirección dice de dónde viene; la flecha apunta hacia dónde va (+180°)
+      L.marker([p.lat, p.lon], { pane: "lineas", interactive: false, keyboard: false, icon: L.divIcon({ className: "flecha", iconSize: [40, 40],
+        html: `<svg width="40" height="40"><g transform="rotate(${d + 180} 20 20)" fill="none" stroke-linecap="round" stroke-linejoin="round"><path id="f" d="M20 ${m + largo / 2}V${m - largo / 2}m-5 6l5-6 5 6" stroke="#fff" stroke-width="4.5"/><path d="M20 ${m + largo / 2}V${m - largo / 2}m-5 6l5-6 5 6" stroke="#16243a" stroke-width="1.8"/></g></svg>`.replace(' id="f"', "") }) }).addTo(flechas);
+    });
+  }
+
+  // ---------- Pedir datos ----------
+  function aviso(texto, dura) {
+    $("aviso").hidden = !texto; $("aviso").textContent = texto || "";
+    clearTimeout(aviso.t);
+    if (dura) aviso.t = setTimeout(() => aviso(""), dura);
+  }
+
+  async function cargar() {
+    const turno = ++pedido;
+    detener();
+    $("recargar").hidden = true;
+    aviso("Trayendo el pronóstico…");
+    const b = mapa.getBounds().pad(0.15);
+    const norte = Math.min(84, b.getNorth()), sur = Math.max(-84, b.getSouth()), oeste = b.getWest(), este = b.getEast();
+    const y0 = mercator(norte), y1 = mercator(sur), puntos = [];
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++)
+      puntos.push({ lat: inversa(y0 + (y1 - y0) * j / (NY - 1)), lon: oeste + (este - oeste) * i / (NX - 1) });
+    try {
+      const [datos, deCiudad] = await Promise.all([Clima.grilla(puntos), ciudad ? Clima.lugar(ciudad.lat, ciudad.lon) : null]);
+      if (turno !== pedido) return; // ya se pidió otra cosa
+      const anterior = horas[paso];
+      zona = { puntos, datos, norte, sur, oeste, este };
+      datosCiudad = deCiudad;
+      const ahora = Math.floor(Date.now() / 3600000) * 3600;
+      horas = datos[0].hourly.time.filter(t => t >= ahora);
+      if (!horas.length) horas = datos[0].hourly.time;
+      // Mantiene la hora que se estaba mirando al cambiar de lugar
+      paso = Math.max(0, horas.indexOf(anterior));
+      $("cursor").max = horas.length - 1;
+      armarDias(); armarSemana(); actualizar();
+      aviso("");
+    } catch (e) {
+      if (turno !== pedido) return;
+      aviso(e.message);
+      $("recargar").hidden = false;
+    }
+    $("consumo").textContent = "Consultas usadas hoy desde este navegador: unas " + Clima.usadas().toLocaleString("es") + " de 10.000.";
+  }
+
+  // ---------- Fechas en la hora del lugar elegido ----------
+  const huso = () => (datosCiudad && datosCiudad.timezone) || undefined;
+  const fecha = (t, o) => new Date(t * 1000).toLocaleString("es", Object.assign({ timeZone: huso() }, o));
+  const claveDia = t => fecha(t, { year: "numeric", month: "2-digit", day: "2-digit" });
+  const nombreDia = t => fecha(t, { weekday: "short", day: "numeric" }).replace(",", "").replace(/^./, c => c.toUpperCase());
+  const formato = (k, v) => v == null || isNaN(v) ? "–" : v.toLocaleString("es", { maximumFractionDigits: CAPAS[k].decimales, minimumFractionDigits: CAPAS[k].decimales });
+  const rumbo = d => ["norte", "noreste", "este", "sudeste", "sur", "sudoeste", "oeste", "noroeste"][Math.round(d / 45) % 8];
+
+  function armarDias() {
+    $("dias").replaceChildren();
+    const cortes = horas.map((t, i) => i).filter(i => i === 0 || claveDia(horas[i]) !== claveDia(horas[i - 1]));
+    cortes.forEach((i, n) => {
+      const s = crear("span", n === 0 ? "Hoy" : nombreDia(horas[i]));
+      const fin = cortes[n + 1] || horas.length - 1;
+      s.style.left = 100 * i / (horas.length - 1) + "%";
+      s.style.width = 100 * (fin - i) / (horas.length - 1) + "%";
+      $("dias").append(s);
+    });
+  }
+
+  // ---------- Panel de la ciudad ----------
+  function indiceCiudad() { return Math.round((horas[paso] - datosCiudad.hourly.time[0]) / 3600); }
+
+  function mostrarCiudad() {
+    const hay = !!(ciudad && datosCiudad && horas.length);
+    $("ciudad").hidden = !hay; $("bienvenida").hidden = hay;
+    if (!hay) return;
+    $("nombreCiudad").textContent = ciudad.nombre;
+    $("detalleCiudad").textContent = ciudad.detalle || "";
+    $("guardar").textContent = esFavorita(ciudad) ? "Guardada ✓" : "Guardar";
+    const h = datosCiudad.hourly, i = indiceCiudad(), lista = [];
+    for (const k in CAPAS) {
+      const v = CAPAS[k].valor(h, i);
+      let extra = " " + CAPAS[k].unidad;
+      if (k === "viento" && h.wind_direction_10m[i] != null) extra += " del " + rumbo(h.wind_direction_10m[i]);
+      if (k === "tormenta" && v != null) { lista.push([CAPAS[k].nombre, nivelTormenta(v), " " + Math.round(v) + "/100"]); continue; }
+      lista.push([CAPAS[k].nombre, formato(k, v), extra]);
+    }
+    $("valores").replaceChildren(...lista.map(([n, v, u]) => {
+      const d = crear("div"), dd = crear("dd", v); dd.append(crear("small", u));
+      d.append(crear("dt", n), dd); return d;
+    }));
+    dibujarGrafico();
+  }
+
+  function dibujarGrafico() {
+    const c = CAPAS[capa], h = datosCiudad.hourly, W = 310, H = 118, arriba = 10, abajo = 98, izq = 30;
+    $("tituloGrafico").textContent = c.nombre + " en " + ciudad.nombre + (capa === "tormenta" ? " (0 a 100)" : " (" + c.unidad + ")");
+    const d0 = Math.round((horas[0] - h.time[0]) / 3600);
+    const v = horas.map((t, i) => c.valor(h, d0 + i)), buenos = v.filter(x => x != null);
+    if (!buenos.length) { $("grafico").textContent = "Sin datos para este lugar."; return; }
+    let min = c.minimo != null ? c.minimo : Math.floor(Math.min(...buenos) / 5) * 5;
+    let max = c.maximo != null ? c.maximo : Math.max(capa === "lluvia" ? 2 : min + 5, Math.ceil(Math.max(...buenos) / (capa === "lluvia" ? 2 : 5)) * (capa === "lluvia" ? 2 : 5));
+    const X = i => izq + i * (W - izq - 4) / (v.length - 1), Y = z => abajo - (z - min) / (max - min) * (abajo - arriba);
+    let s = "";
+    [min, (min + max) / 2, max].forEach(m => { s += `<line x1="${izq}" x2="${W}" y1="${Y(m)}" y2="${Y(m)}" stroke="#e3e8ed"/><text x="${izq - 5}" y="${Y(m) + 4}" text-anchor="end">${m.toLocaleString("es")}</text>`; });
+    horas.forEach((t, i) => { if (i && claveDia(t) !== claveDia(horas[i - 1])) s += `<line x1="${X(i)}" x2="${X(i)}" y1="${arriba}" y2="${abajo}" stroke="#e3e8ed"/>` + (X(i) < W - 20 ? `<text x="${X(i) + 3}" y="113">${fecha(t, { weekday: "short" })}</text>` : ""); });
+    if (c.barras) v.forEach((z, i) => { if (z > 0) s += `<rect x="${X(i) - 0.7}" width="1.4" y="${Y(z)}" height="${abajo - Y(z)}" fill="#1f5fae"/>`; });
+    else {
+      let d = "", corte = true;
+      v.forEach((z, i) => { if (z == null) { corte = true; return; } d += (corte ? "M" : "L") + X(i).toFixed(1) + " " + Y(z).toFixed(1); corte = false; });
+      s += `<path d="${d}" fill="none" stroke="#1f5fae" stroke-width="2" stroke-linejoin="round"/>`;
+    }
+    s += `<line x1="${X(paso)}" x2="${X(paso)}" y1="${arriba - 6}" y2="${abajo}" stroke="#16243a" stroke-width="1.5"/>`;
+    $("grafico").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución hora por hora">${s}</svg><div id="globo" hidden></div>`;
+    const svg = $("grafico").firstChild;
+    const cual = e => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(v.length - 1, Math.round(((e.clientX - r.left) / r.width * W - izq) / (W - izq - 4) * (v.length - 1)))); };
+    svg.onmousemove = e => {
+      const i = cual(e), g = $("globo"); g.hidden = false;
+      g.textContent = fecha(horas[i], { weekday: "short", hour: "2-digit", minute: "2-digit" }) + ": " + formato(capa, v[i]) + (capa === "tormenta" ? "" : " ") + c.unidad;
+      g.style.left = Math.max(22, Math.min(78, X(i) / W * 100)) + "%";
+    };
+    svg.onmouseleave = () => { $("globo").hidden = true; };
+    svg.onclick = e => { detener(); irA(cual(e)); };
+  }
+
+  function armarSemana() {
+    const cuerpo = $("semana").tBodies[0]; cuerpo.replaceChildren();
+    if (!datosCiudad) return;
+    const h = datosCiudad.hourly, dias = new Map();
+    h.time.forEach((t, i) => { const k = claveDia(t); if (!dias.has(k)) dias.set(k, []); dias.get(k).push(i); });
+    const ahora = Date.now() / 1000 - 3600;
+    for (const ii of dias.values()) {
+      if (h.time[ii[ii.length - 1]] < ahora) continue; // día que ya pasó
+      const de = n => ii.map(i => h[n][i]).filter(x => x != null);
+      const T = de("temperature_2m"), P = de("precipitation"), G = de("wind_gusts_10m");
+      if (!T.length) continue;
+      const f = crear("tr");
+      [claveDia(h.time[ii[0]]) === claveDia(Date.now() / 1000) ? "Hoy" : nombreDia(h.time[ii[0]]), Math.round(Math.min(...T)) + "°", Math.round(Math.max(...T)) + "°",
+        P.reduce((a, b) => a + b, 0).toLocaleString("es", { maximumFractionDigits: 1 }) + " mm",
+        G.length ? Math.round(Math.max(...G)) + " km/h" : "–"].forEach(x => f.append(crear("td", x)));
+      cuerpo.append(f);
+    }
+  }
+
+  // ---------- Tiempo ----------
+  function irA(n) { paso = n; actualizar(); }
+  function actualizar() {
+    if (!horas.length) return;
+    $("cursor").value = paso;
+    const texto = fecha(horas[paso], { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    $("hora").textContent = texto.replace(/^./, c => c.toUpperCase()) + (huso() ? " (hora local de " + (ciudad.nombre === "Punto elegido" ? "ese punto" : ciudad.nombre) + ")" : " (tu hora)");
+    $("cursor").setAttribute("aria-valuetext", texto);
+    pintar(); mostrarCiudad();
+  }
+  function detener() { clearInterval(reloj); reloj = null; $("animar").textContent = "▶"; $("animar").setAttribute("aria-label", "Animar"); }
+  $("animar").onclick = () => {
+    if (reloj) return detener();
+    if (!horas.length) return;
+    $("animar").textContent = "❚❚"; $("animar").setAttribute("aria-label", "Pausar");
+    reloj = setInterval(() => irA((paso + 1) % horas.length), CONFIG.velocidad);
+  };
+  $("cursor").oninput = e => { detener(); irA(+e.target.value); };
+
+  // ---------- Capas y leyenda ----------
+  for (const k in CAPAS) {
+    const b = crear("button", CAPAS[k].nombre); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.capa = k;
+    b.onclick = () => elegirCapa(k);
+    $("listaCapas").append(b);
+  }
+  $("listaCapas").onkeydown = e => {
+    const s = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!s) return;
+    e.preventDefault();
+    const ks = Object.keys(CAPAS); elegirCapa(ks[(ks.indexOf(capa) + s + ks.length) % ks.length]);
+    document.querySelector("#listaCapas [aria-checked=true]").focus();
+  };
+  function elegirCapa(k) {
+    capa = k;
+    document.querySelectorAll("#listaCapas button").forEach(b => { const si = b.dataset.capa === k; b.setAttribute("aria-checked", si); b.tabIndex = si ? 0 : -1; });
+    const c = CAPAS[k], e = CONFIG.colores[k], a = e[0][0], z = e[e.length - 1][0], pct = v => 100 * (v - a) / (z - a);
+    $("nombreCapa").textContent = c.nombre + (k === "tormenta" ? " (índice de 0 a 100)" : " (" + c.unidad + ")");
+    // En la leyenda los colores van separados por igual, para que se lean bien
+    $("barra").style.background = "linear-gradient(90deg," + e.map((x, i) => x[1] + " " + 100 * i / (e.length - 1) + "%").join(",") + ")";
+    $("marcas").replaceChildren(...e.map((x, i) => { const s = crear("span", x[0].toLocaleString("es")); s.style.left = 100 * i / (e.length - 1) + "%"; return s; }));
+    $("explica").textContent = c.explica;
+    pintar(); mostrarCiudad();
+  }
+  $("queEs").onclick = () => { const v = $("explica").hidden; $("explica").hidden = !v; $("queEs").setAttribute("aria-expanded", v); };
+  $("verFlechas").onchange = $("verIsobaras").onchange = pintar;
+
+  // ---------- Elegir ciudad ----------
+  function elegirCiudad(c, acercar) {
+    ciudad = c; datosCiudad = null;
+    grabar("ultima", c);
+    cerrarLista(); $("texto").value = "";
+    if (acercar !== false) mapa.setView([c.lat, c.lon], CONFIG.zoomCiudad, { animate: false });
+    marcador.setLatLng([c.lat, c.lon]).addTo(mapa);
+    ponerRotulos(); mostrarFavoritas(); cargar();
+  }
+  const marcador = L.circleMarker([0, 0], { radius: 7, color: "#16243a", weight: 2.5, fillColor: "#ffc83d", fillOpacity: 1, interactive: false });
+  mapa.on("click", e => {
+    const p = e.latlng.wrap();
+    elegirCiudad({ nombre: "Punto elegido", detalle: "Latitud " + p.lat.toFixed(2) + ", longitud " + p.lng.toFixed(2), lat: p.lat, lon: p.lng }, mapa.getZoom() < 5);
+  });
+
+  const favoritas = () => leer("favoritas", []);
+  const misma = (a, b) => Math.abs(a.lat - b.lat) < 0.02 && Math.abs(a.lon - b.lon) < 0.02;
+  const esFavorita = c => favoritas().some(f => misma(f, c));
+  $("guardar").onclick = () => {
+    const f = favoritas();
+    if (!esFavorita(ciudad)) {
+      f.push(Object.assign({}, ciudad)); grabar("favoritas", f);
+    } else grabar("favoritas", f.filter(x => !misma(x, ciudad)));
+    mostrarFavoritas(); mostrarCiudad();
+  };
+  function mostrarFavoritas() {
+    $("misCiudades").replaceChildren(...favoritas().map(c => {
+      const s = crear("span"), b = crear("button", c.nombre), q = crear("button", "×", "quitar");
+      b.type = q.type = "button"; q.setAttribute("aria-label", "Quitar " + c.nombre);
+      b.onclick = () => elegirCiudad(c);
+      q.onclick = () => { grabar("favoritas", favoritas().filter(x => !misma(x, c))); mostrarFavoritas(); mostrarCiudad(); };
+      s.append(b, q); return s;
+    }));
+  }
+
+  // ---------- Buscador ----------
+  let espera, opciones = [], marcada = -1, busqueda = 0;
+  function cerrarLista() { busqueda++; clearTimeout(espera); $("resultados").hidden = true; $("texto").setAttribute("aria-expanded", "false"); opciones = []; marcada = -1; }
+  function mostrarLista(lista, nota) {
+    opciones = lista; marcada = lista.length ? 0 : -1;
+    $("resultados").replaceChildren(...lista.map((c, i) => {
+      const li = crear("li", c.nombre); li.setAttribute("role", "option"); li.append(crear("small", c.detalle));
+      li.onmousedown = e => { e.preventDefault(); elegirCiudad(c); };
+      return li;
+    }));
+    if (nota) $("resultados").append(crear("li", nota, "nota"));
+    $("resultados").hidden = !lista.length && !nota;
+    $("texto").setAttribute("aria-expanded", String(!$("resultados").hidden));
+    marcar();
+  }
+  function marcar() { [...$("resultados").children].forEach((li, i) => li.setAttribute("aria-selected", i === marcada)); }
+  $("texto").oninput = () => {
+    clearTimeout(espera);
+    const q = $("texto").value.trim(), turno = ++busqueda;
+    if (q.length < 2) return cerrarLista();
+    const cerca = Clima.buscarCerca(q);
+    mostrarLista(cerca, "Buscando más lugares…");
+    espera = setTimeout(async () => {
+      let mundo = [], nota = "";
+      try { mundo = await Clima.buscarMundo(q); } catch (e) { nota = "Sin conexión con el buscador: solo se ven ciudades grandes."; }
+      if (turno !== busqueda) return;
+      const lista = mundo.length ? mundo : cerca;
+      mostrarLista(lista, nota || (lista.length ? "" : "No encontré ese lugar. Probá con otra forma de escribirlo."));
+    }, 350);
+  };
+  $("texto").onkeydown = e => {
+    if (e.key === "Escape") return cerrarLista();
+    if (!opciones.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); marcada = (marcada + (e.key === "ArrowDown" ? 1 : -1) + opciones.length) % opciones.length; marcar(); }
+    if (e.key === "Enter") { e.preventDefault(); elegirCiudad(opciones[marcada]); }
+  };
+  $("texto").onblur = () => setTimeout(cerrarLista, 150);
+
+  // ---------- Al mover el mapa ----------
+  // No se piden datos solos: así no se gasta el límite gratuito sin querer.
+  $("recargar").onclick = cargar;
+  mapa.on("moveend", () => {
+    ponerRotulos();
+    if (!zona) { $("recargar").hidden = !!ciudad; return; }
+    const cubierto = L.latLngBounds([zona.sur, zona.oeste], [zona.norte, zona.este]);
+    const lejos = mapa.getBounds().getEast() - mapa.getBounds().getWest() < (zona.este - zona.oeste) / 3;
+    $("recargar").hidden = cubierto.contains(mapa.getBounds()) && !lejos;
+  });
+
+  // ---------- Arranque ----------
+  elegirCapa(capa); mostrarFavoritas(); ponerRotulos();
+  const ultima = leer("ultima", null);
+  if (ultima && typeof ultima.lat === "number") elegirCiudad(ultima);
+  else { $("recargar").hidden = false; $("texto").focus(); }
+})();

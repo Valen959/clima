@@ -1,0 +1,67 @@
+// ============================================================
+//  CAPAS: qué muestra cada una y cómo se explica.
+//  "valor(h, i)" recibe los datos de un lugar y el número de hora.
+// ============================================================
+
+// ÍNDICE DE TORMENTA (0 a 100). Es una fórmula nuestra, NO una alerta oficial.
+// Una tormenta fuerte necesita tres ingredientes:
+//   1. Energía: aire inestable que quiere subir (CAPE, en J/kg).
+//   2. Cizalladura: que el viento cambie mucho con la altura (organiza la tormenta).
+//   3. Disparador: algo que la inicie. Usamos la lluvia prevista como pista.
+// Sin energía no hay tormenta, por eso la energía multiplica a lo demás.
+function indiceTormenta(h, i) {
+  const cape = h.cape[i];
+  if (cape == null) return null;
+  const energia = Math.min(1, Math.sqrt(cape / 3000));
+  const cizalla = Math.min(1, diferenciaViento(h, i) / 20);   // 20 m/s ya es mucho
+  const disparador = Math.min(1, (h.precipitation[i] || 0) / 2); // 2 mm en una hora
+  return 100 * energia * (0.4 + 0.25 * cizalla + 0.35 * disparador);
+}
+
+// Diferencia entre el viento a 10 m y a unos 5.500 m (500 hPa), en m/s
+function diferenciaViento(h, i) {
+  const v1 = h.wind_speed_10m[i], d1 = h.wind_direction_10m[i];
+  const v2 = h.wind_speed_500hPa[i], d2 = h.wind_direction_500hPa[i];
+  if (v1 == null || v2 == null || d1 == null || d2 == null) return 0;
+  const r = Math.PI / 180;
+  const dx = v2 * Math.sin(d2 * r) - v1 * Math.sin(d1 * r);
+  const dy = v2 * Math.cos(d2 * r) - v1 * Math.cos(d1 * r);
+  return Math.hypot(dx, dy) / 3.6; // de km/h a m/s
+}
+
+function nivelTormenta(v) {
+  return v < 15 ? "Muy bajo" : v < 35 ? "Bajo" : v < 60 ? "Moderado" : v < 80 ? "Alto" : "Muy alto";
+}
+
+window.CAPAS = {
+  temperatura: {
+    nombre: "Temperatura", unidad: "°C", decimales: 0,
+    valor: (h, i) => h.temperature_2m[i],
+    explica: "Es la temperatura del aire a 2 metros del suelo y a la sombra. Buscá dónde los colores cambian de golpe: ahí suele haber un frente, el borde entre una masa de aire frío y una de aire cálido."
+  },
+  lluvia: {
+    nombre: "Precipitaciones", unidad: "mm/h", decimales: 1, barras: true, minimo: 0,
+    valor: (h, i) => h.precipitation[i],
+    explica: "Un milímetro es un litro de agua por metro cuadrado. Menos de 1 mm por hora es llovizna; más de 10 ya es un chaparrón fuerte. El modelo acierta mejor si va a llover que cuánto y dónde exactamente."
+  },
+  nubes: {
+    nombre: "Nubosidad", unidad: "%", decimales: 0, minimo: 0, maximo: 100,
+    valor: (h, i) => h.cloud_cover[i],
+    explica: "Qué parte del cielo está tapada. De noche las nubes funcionan como una frazada: con cielo despejado el suelo pierde calor y la mañana amanece más fría."
+  },
+  presion: {
+    nombre: "Presión", unidad: "hPa", decimales: 0,
+    valor: (h, i) => h.pressure_msl[i],
+    explica: "Es el peso del aire, corregido como si todos estuviéramos al nivel del mar. Lo normal es 1013 hPa. En las bajas el aire sube y forma nubes; en las altas baja y despeja. Si la presión cae rápido, se acerca un cambio."
+  },
+  viento: {
+    nombre: "Viento", unidad: "km/h", decimales: 0, minimo: 0,
+    valor: (h, i) => h.wind_speed_10m[i],
+    explica: "Velocidad media a 10 metros de altura. Las flechas muestran hacia dónde va, pero el viento se nombra por el lugar de donde viene. En el hemisferio sur gira alrededor de las bajas como las agujas del reloj; en el norte, al revés."
+  },
+  tormenta: {
+    nombre: "Riesgo de tormenta", unidad: "/100", decimales: 0, minimo: 0, maximo: 100,
+    valor: indiceTormenta, nivel: nivelTormenta,
+    explica: "Un índice propio que combina la energía del aire (CAPE), el cambio del viento con la altura y la lluvia prevista. No es una probabilidad ni una alerta: para decidir algo importante, mirá siempre el servicio meteorológico oficial."
+  }
+};
