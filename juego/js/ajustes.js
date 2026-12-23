@@ -9,7 +9,15 @@ window.AJUSTES = {
   fotosMaximas: 12,
   danioGranizo: 1,         // 0 = el granizo no hace nada, 2 = el doble
   danioTornado: 1,
-  embudos: true,           // false = nunca aparecen embudos
+  embudos: true,           // false = nunca aparecen tornados
+  frecuenciaTornados: 1,   // 2 = el doble de tornados
+  velocidadViaje: 10,      // cuántas veces más rápido va todo en el viaje rápido
+
+  // velocidad: unidades por segundo (el vehículo anda entre 35 y 45). bateria: segundos de vuelo.
+  dron: { velocidad: 130, bateria: 90, recarga: 1.5 },
+
+  // La red social de mentira. generosidad: 2 = el doble de likes y seguidores.
+  red: { seguidoresIniciales: 12, generosidad: 1, segundosLikes: 20 },
   calidad: "auto",         // "auto", "baja", "media" o "alta"
 
   // precio: puntos. velocidad: km/h. campo: qué tan bien anda fuera del camino (0 a 1).

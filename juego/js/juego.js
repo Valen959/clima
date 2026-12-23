@@ -17,7 +17,7 @@ window.Juego = (function () {
 
   function ir(p) {
     pantallaActual = p;
-    for (const id of ["menu", "plan", "garaje", "fin"]) $(id).hidden = id !== p;
+    for (const id of ["menu", "plan", "garaje", "fin", "red"]) $(id).hidden = id !== p;
     $("hud").hidden = p !== "jugar";
     if (p !== "jugar" && p !== "fin") $(p).scrollTop = 0;
   }
@@ -149,11 +149,12 @@ window.Juego = (function () {
   // ---------- Garaje ----------
   const gasto = () => tipoAuto.precio + equipo.reduce((s, id) => s + A.instrumentos.find(i => i.id === id).precio, 0);
   const ocupado = () => equipo.reduce((s, id) => s + A.instrumentos.find(i => i.id === id).lugares, 0);
+  const presupuesto = () => A.presupuesto + Red.premio(); // la ciencia da puntos extra
   function garaje() {
     equipo = equipo.filter(id => A.instrumentos.some(i => i.id === id));
-    while (equipo.length && (gasto() > A.presupuesto || ocupado() > tipoAuto.lugares)) equipo.pop();
-    const libre = A.presupuesto - gasto(), lugar = tipoAuto.lugares - ocupado();
-    $("saldo").textContent = "Te quedan " + libre + " puntos de " + A.presupuesto + " y " + lugar + " lugares en el vehículo.";
+    while (equipo.length && (gasto() > presupuesto() || ocupado() > tipoAuto.lugares)) equipo.pop();
+    const libre = presupuesto() - gasto(), lugar = tipoAuto.lugares - ocupado();
+    $("saldo").textContent = "Te quedan " + libre + " puntos de " + presupuesto() + " y " + lugar + " lugares en el vehículo.";
     $("vehiculos").replaceChildren(...A.vehiculos.map(v => {
       const b = crear("button"); b.type = "button"; b.setAttribute("aria-pressed", v === tipoAuto);
       b.append(crear("strong", v.nombre + " · " + v.precio), crear("small", v.texto), crear("small", "Ruta " + v.velocidad + " km/h · Campo " + n(v.campo * 10) + "/10 · Blindaje " + n(v.blindaje * 10) + "/10 · " + v.lugares + " lugares"));
@@ -171,7 +172,7 @@ window.Juego = (function () {
 
   // ---------- Empezar ----------
   const teclas = {}; let listo3D = false, foco = null;
-  const lleva = id => equipo.includes(id);
+  const lleva = id => equipo.includes(id) && !(partida && partida.rotos[id]); // un tornado puede romper cosas
   function salir() {
     if (!listo3D) {
       try { Mundo.iniciar($("vista")); listo3D = true; } catch (e) { $("saldo").textContent = "Este navegador no puede dibujar el juego en 3D. Probá con Chrome, Edge, Firefox o Safari actualizados."; return; }
@@ -183,12 +184,13 @@ window.Juego = (function () {
     const min = exp.zonas[iz].sale, primera = tor.vivas(min + 20, 0, 0)[0];
     // Arranca en un camino, mirando hacia la tormenta más cercana
     partida = {
+      rotos: {}, viaje: false, persigue: 0, dron: null, dronPerdido: false, bateria: A.dron.bateria, tornados: 0, proximoTornado: 0, ciencia: 0, medido: {}, cuaderno: [], rayoVisto: null, ojo: null,
       min, fin: exp.horas * 60, t: 0, x: 3, z: 40, giro: primera ? Math.atan2(-primera.x, -primera.z) : 0, v: 0, volante: 0, danio: 0, destino: null, ruta: [],
       camara: false, mira: 0, miraV: .14, fotos: [], rapido: false, inmerso: 0, muestras: 0, globo: null, globoUsado: false, globoPuntos: 0, embudo: null, rayo: null,
       ultimoRayo: -9, lluvia: 0, granizo: 0, lista: [], cerca: 1e9, sombra: 0, verde: 0, mensaje: "", hasta: 0, avisos: {}, salto: true, recorrido: 0, t0: min
     };
     foco = null; for (const k in teclas) delete teclas[k];
-    camaraFoto(false); $("ultima").hidden = true; $("bGlobo").hidden = !lleva("globo"); $("bGlobo").disabled = false; $("bEsperar").setAttribute("aria-pressed", false);
+    camaraFoto(false); $("ultimaCaja").hidden = true; $("ciencia").hidden = $("alerta").hidden = $("altura").hidden = true; $("bDron").disabled = false; botonDron(); botonViaje(false); $("bGlobo").hidden = !lleva("globo"); $("bGlobo").disabled = false; $("bEsperar").setAttribute("aria-pressed", false);
     ir("jugar"); decir("Manejá con las flechas o tocá el mapa de arriba para ir solo. Buscá la nube más alta.", 9);
   }
   function decir(texto, segundos) { if (!partida) return; partida.mensaje = texto; partida.hasta = partida.t + (segundos || 5); $("mensaje").textContent = texto; }
@@ -197,16 +199,16 @@ window.Juego = (function () {
   // ---------- Manejo ----------
   const caminoMasCercano = (x, z) => { const dx = Math.abs(x - Math.round(x / 200) * 200), dz = Math.abs(z - Math.round(z / 200) * 200), ax = Math.abs(x - Math.round(x / 800) * 800), az = Math.abs(z - Math.round(z / 800) * 800); return { tierra: Math.min(dx, dz) < 5, asfalto: Math.min(ax, az) < 6 }; };
   // Piloto automático: va por los caminos (primero uno, después el otro)
-  function irA(x, z) {
+  function irA(x, z, callado) {
     const p = partida, R = v => Math.round(v / 200) * 200, cx = R(p.x), tz = R(z);
     p.ruta = Math.abs(p.x - cx) < Math.abs(p.z - R(p.z)) ? [{ x: cx, z: p.z }, { x: cx, z: tz }, { x, z: tz }] : [{ x: p.x, z: R(p.z) }, { x: R(x), z: R(p.z) }, { x: R(x), z }];
-    p.destino = { x, z }; decir("Piloto automático en marcha. Tocá una flecha para manejar vos.", 4);
+    p.destino = { x, z }; if (!callado) decir("Piloto automático en marcha. Tocá una flecha para manejar vos.", 4);
   }
   function manejar(dt, horas) {
     const p = partida, v = tipoAuto;
-    let gas = (teclas.adelante ? 1 : 0) - (teclas.atras ? 1 : 0), dob = (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0);
+    let gas = p.dron ? 0 : (teclas.adelante ? 1 : 0) - (teclas.atras ? 1 : 0), dob = p.dron ? 0 : (teclas.der ? 1 : 0) - (teclas.izq ? 1 : 0);
     if (p.camara) { gas = 0; dob = 0; p.v *= Math.exp(-dt * 4); }
-    else if (gas || dob) { p.ruta = []; p.destino = null; }
+    else if (gas || dob) { p.ruta = []; p.destino = null; p.persigue = 0; if (p.viaje) botonViaje(false); }
     if (p.ruta.length) {
       const q = p.ruta[0], d = Math.hypot(q.x - p.x, q.z - p.z);
       if (d < Math.max(4, p.v * dt * 3)) { p.ruta.shift(); if (!p.ruta.length) { p.destino = null; decir("Llegaste.", 3); } }
@@ -240,15 +242,18 @@ window.Juego = (function () {
 
   // ---------- Cámara ----------
   function camaraFoto(si) {
-    const p = partida; if (p) { p.camara = si; if (si) { p.ruta = []; p.destino = null; const c = p.lista[0]; p.mira = c ? Math.atan2(-(c.x - p.x), -(c.z - p.z)) : p.giro; p.miraV = .16; $("zoom").value = 0; } }
-    $("visor").hidden = $("bFoto").hidden = $("bZoom").hidden = !si; $("manejo").hidden = si;
+    const p = partida; if (si && p && p.dron) return; if (p) { p.camara = si; if (si) { p.ruta = []; p.destino = null; const c = p.lista[0]; p.mira = c ? Math.atan2(-(c.x - p.x), -(c.z - p.z)) : p.giro; p.miraV = .16; $("zoom").value = 0; } }
+    $("visor").hidden = $("bZoom").hidden = !si; $("bFoto").hidden = !si && !(p && p.dron); $("manejo").hidden = si;
     $("bCamara").textContent = si ? "🚗 Volver a manejar" : "📷 Sacar la cámara";
   }
   const fovFoto = () => 62 - $("zoom").value / 100 * (62 - (lleva("reflex") ? 16 : 36));
   const camPos = new T3.Vector3(), camVer = new T3.Vector3(); let primera = true;
   function moverCamara(dt, sacude) {
     const p = partida, c = Mundo.camara, fx = -Math.sin(p.giro), fz = -Math.cos(p.giro), vertical = c.aspect < .8;
-    if (p.camara) {
+    if (p.dron) {
+      const d = p.dron, dx = -Math.sin(d.giro), dz = -Math.cos(d.giro), det = vertical ? 13 : 9;
+      c.position.set(d.x - dx * det, d.y + 3, d.z - dz * det); camVer.set(d.x + dx * 25, d.y + 4, d.z + dz * 25); c.fov = vertical ? 78 : 62; primera = true;
+    } else if (p.camara) {
       c.position.set(p.x, Mundo.techoAuto + 1.4, p.z); const mx = -Math.sin(p.mira), mz = -Math.cos(p.mira);
       camVer.set(p.x + mx * Math.cos(p.miraV), c.position.y + Math.sin(p.miraV), p.z + mz * Math.cos(p.miraV)); c.fov = fovFoto(); primera = true;
     } else {
@@ -270,6 +275,7 @@ window.Juego = (function () {
   }
   function evaluar() {
     const p = partida, partes = []; let rayoFoto = null, s = 0;
+    const o = Mundo.camara.position, L = tor.vivas(p.min, o.x, o.z), lluvia = tor.lluvia(L, o.x, o.z), dentro = estaDentro(L, o.x, o.z), marcas = { dron: !!p.dron, dentro };
     const suma = (v, t) => { s += v; partes.push(t); };
     const ventana = lleva("reflex") ? 1.1 : .55;
     for (const b of Mundo.rayosVivos) {
@@ -281,26 +287,31 @@ window.Juego = (function () {
       if (enCuadro(rayoFoto.x, 2, rayoFoto.z) && enCuadro(rayoFoto.x, rayoFoto.alto * .9, rayoFoto.z)) suma(8, "el rayo entero");
       if (rayoFoto.d < 2200) suma(6, "bien cerca");
     }
-    const em = p.embudo; if (em && em.k > .55 && Math.hypot(em.x - p.x, em.z - p.z) < 3500 && enCuadro(em.x, tor.base * .35, em.z)) suma(30, "¡un embudo!");
-    const celda = p.lista.find(c => c.d < 3200 && (enCuadro(c.muro.x, tor.base * 1.2, c.muro.z) || enCuadro(c.x, tor.base * 2.5, c.z)));
+    const em = p.embudo; if (em && em.k > .55 && Math.hypot(em.x - o.x, em.z - o.z) < 3500 && enCuadro(em.x, tor.base * .35, em.z)) { suma(30, "¡un tornado!"); marcas.tornado = true; }
+    const celda = L.find(c => c.d < 3200 && (enCuadro(c.muro.x, tor.base * 1.2, c.muro.z) || enCuadro(c.x, tor.base * 2.5, c.z)));
     if (celda) {
       suma(Math.round(6 + 6 * celda.fuerza), "la nube de tormenta");
       if (enCuadro(celda.muro.x, tor.base, celda.muro.z) && celda.d > 500 && celda.d < 2000) suma(5, "la base de la nube bien encuadrada");
     }
-    if (s && p.dentro) suma(10, "desde adentro de la tormenta");
+    marcas.rayo = !!rayoFoto; marcas.nube = !!celda;
+    if (s && dentro) suma(10, "desde adentro de la tormenta");
     const alt = Math.asin(Tormentas.sol(exp.inicio + p.min * 60, zona.lat, zona.lon).y) * 180 / Math.PI;
     if (s && alt > -5 && alt < 9) suma(6, "luz de atardecer");
-    if (s && p.lluvia > .6) { s *= .8; partes.push("la lluvia tapa un poco"); }
-    return { puntos: Math.min(A.puntos.foto, Math.round(s) || 3), partes: partes.length ? partes : ["un paisaje sin tormenta"], rayo: rayoFoto, completa: s };
+    if (s && lluvia > .6) { s *= .8; partes.push("la lluvia tapa un poco"); }
+    return { puntos: Math.min(A.puntos.foto, Math.round(s) || 3), partes: partes.length ? partes : ["un paisaje sin tormenta"], rayo: rayoFoto, completa: s, marcas, dentro };
   }
   function sacarFoto() {
-    const p = partida; if (!p || !p.camara) return;
+    const p = partida; if (!p || (!p.camara && !p.dron)) return;
     if (p.fotos.length >= A.fotosMaximas) return decir("No te queda lugar en la tarjeta de memoria.", 4);
-    const r = evaluar(), c = Mundo.foto(r.rayo), x = c.getContext("2d");
+    if (p.dron) { // la foto sale desde el dron, no desde atrás
+      const d = p.dron, c = Mundo.camara;
+      c.position.set(d.x, d.y, d.z); c.lookAt(d.x - Math.sin(d.giro) * 100, d.y + 9, d.z - Math.cos(d.giro) * 100); c.fov = 62; c.updateProjectionMatrix(); c.updateMatrixWorld();
+    }
+    const r = evaluar(), c = Mundo.foto(r.rayo, !!p.dron), x = c.getContext("2d");
     x.fillStyle = "#0009"; x.fillRect(0, 676, 1280, 44); x.fillStyle = "#fff"; x.font = "22px sans-serif"; x.textBaseline = "middle";
     x.fillText("Cazatormentas · " + zona.nombre + " · " + fecha(exp) + " " + reloj(exp, p.min), 18, 699);
-    const url = c.toDataURL("image/jpeg", .9); p.fotos.push({ url, puntos: r.puntos, partes: r.partes, dentro: p.dentro });
-    Sonido.clic(); $("ultima").src = url; $("ultima").hidden = false;
+    const url = c.toDataURL("image/jpeg", .9), f = { url, puntos: r.puntos, partes: r.partes, dentro: r.dentro, marcas: r.marcas, lugar: zona.nombre + ", " + zona.region }; p.fotos.push(f); p.ultima = f;
+    Sonido.clic(); $("ultima").src = url; $("ultimaCaja").hidden = false; $("bPublicar").disabled = false; $("bPublicar").textContent = "📲 Publicar";
     $("destello").animate && $("destello").animate([{ opacity: .85 }, { opacity: 0 }], 260);
     decir("Foto " + p.fotos.length + ": " + r.puntos + " de " + A.puntos.foto + ". Se ve " + r.partes.join(", ") + ".", 6);
   }
@@ -309,62 +320,91 @@ window.Juego = (function () {
   function paso(dt) {
     const p = partida; p.t += dt;
     if (p.rapido && (p.cerca < 450 || p.dentro)) { p.rapido = false; $("bEsperar").setAttribute("aria-pressed", false); decir("La tormenta está cerca: el tiempo vuelve a la velocidad normal.", 5); }
-    const rapido = p.rapido ? A.velocidadEspera : 1, antes = p.min;
+    // Viaje rápido: el reloj y el vehículo van varias veces más rápido
+    const turbo = p.viaje ? A.velocidadViaje : 1, rapido = p.rapido ? A.velocidadEspera : turbo, antes = p.min;
     p.min = Math.min(p.fin, p.min + dt * A.velocidadTiempo / 60 * rapido);
-    const camino = manejar(dt, 1);
+    let camino; for (let i = 0; i < turbo; i++) camino = manejar(dt, 1);
     const L = p.lista = tor.vivas(p.min, p.x, p.z), c = L[0];
     p.cerca = c ? Math.hypot(c.nucleo.x - p.x, c.nucleo.z - p.z) : 1e9;
     p.lluvia = tor.lluvia(L, p.x, p.z);
-    p.dentro = !!c && L.some(q => q.fuerza > .5 && Math.hypot(q.nucleo.x - p.x, q.nucleo.z - p.z) < q.radio * .55);
-    p.granizo = L.reduce((m, q) => Math.max(m, q.fuerza > .72 ? limitar(1 - Math.hypot(q.muro.x * .4 + q.nucleo.x * .6 - p.x, q.muro.z * .4 + q.nucleo.z * .6 - p.z) / (q.radio * .45), 0, 1) * (q.fuerza - .7) / .3 : 0), 0);
-    p.sombra = L.reduce((m, q) => Math.max(m, q.fuerza * limitar((q.radio * 3 - q.d) / (q.radio * 2), 0, 1)), 0);
-    p.verde = L.reduce((m, q) => Math.max(m, limitar((q.fuerza - .6) / .3, 0, 1) * limitar((q.radio * 2 - q.d) / q.radio, 0, 1)), 0);
-    if (p.dentro) { p.inmerso += dt; avisar("dentro", "¡Estás adentro de la tormenta! Sacá la cámara.", 6); if (lleva("estacion")) p.muestras += dt; }
+    p.dentro = estaDentro(L, p.x, p.z);
+    p.granizo = granizoEn(L, p.x, p.z);
+    if (p.dentro) { p.inmerso += dt * turbo; avisar("dentro", "¡Estás adentro de la tormenta! Sacá la cámara o medí.", 6); if (lleva("estacion")) p.muestras += dt; }
     else if (p.cerca < 900) avisar("cerca", "Ya casi: la lluvia más fuerte está adelante de la nube, del lado hacia donde avanza.", 7);
+    seguirTormenta();
 
-    // Embudo: solo en tormentas fuertes y con mucho giro
-    if (!p.embudo && A.embudos && !p.rapido) { const q = L.find(q => q.giro > .4 && q.fuerza > .72 && q.d < 2600); if (q && Math.random() < dt * .03 * q.giro) { p.embudo = { id: q.id, k: 0, edad: 0, dura: 30 + Math.random() * 30 }; decir("¡Se está formando un embudo! Buscalo debajo de la parte de atrás de la nube.", 7); } }
-    if (p.embudo) {
-      const em = p.embudo, q = L.find(q => q.id === em.id); em.edad += dt * rapido; em.k = limitar(Math.min(em.edad / 8, (em.dura - em.edad) / 6), 0, 1);
-      if (!q || em.edad > em.dura) p.embudo = null;
-      else { em.x = q.muro.x + Math.sin(em.edad * .13) * 60; em.z = q.muro.z + Math.cos(em.edad * .11) * 60; }
+    moverTornado(L, dt, rapido);
+    const tornado = p.embudo, lejosT = tornado ? Math.hypot(tornado.x - p.x, tornado.z - p.z) : 1e9;
+    if (p.viaje) { // se corta solo cuando hay algo para hacer
+      const motivo = lejosT < 1500 ? "¡Tornado cerca! " : p.cerca < 900 || p.dentro ? "Llegaste a la tormenta. " : !p.destino ? "Llegaste. " : "";
+      if (motivo) { botonViaje(false); decir(motivo + "Fin del viaje rápido.", 5); }
     }
+
     // Daño
-    const d0 = p.danio; let sacude = p.granizo * .25 + (p.v > 5 && !camino.asfalto ? (camino.tierra ? .05 : .2) * Math.min(1, p.v / 30) : 0);
-    p.danio += p.granizo * dt * .045 * A.danioGranizo * (1 - tipoAuto.blindaje) * (lleva("reja") ? .45 : 1);
-    if (p.embudo && p.embudo.x != null && p.embudo.k > .5) {
-      const d = Math.hypot(p.embudo.x - p.x, p.embudo.z - p.z);
-      if (d < 260) sacude += (1 - d / 260) * 1.6;
-      if (d < 90) { p.danio += dt * .28 * A.danioTornado * (1 - tipoAuto.blindaje * .85); avisar("tornado", "¡El tornado está encima! Alejate.", 4); }
+    const d0 = p.danio; let sacude = p.granizo * .25 + (p.v > 5 && !camino.asfalto ? (camino.tierra ? .05 : .2) * Math.min(1, p.v / 30) : 0), alto = 0, peligro = "";
+    p.danio += p.granizo * dt * turbo * .045 * A.danioGranizo * (1 - tipoAuto.blindaje) * (lleva("reja") ? .45 : 1);
+    if (tornado && tornado.k > .5) {
+      const radio = 80 + tornado.ef * 35;
+      if (lejosT < radio * 3) sacude += (1 - lejosT / (radio * 3)) * 2;
+      if (lejosT < 1200) peligro = "🌪 ¡TORNADO EF" + tornado.ef + " a " + n(lejosT / KM, 1) + " km al " + rumbo(tornado.x - p.x, tornado.z - p.z) + "!";
+      if (lejosT < radio) {
+        p.danio += dt * (.08 + tornado.ef * .09) * A.danioTornado * (1 - tipoAuto.blindaje * .75);
+        avisar("tornado", "¡El tornado está encima! Alejate.", 4);
+        if (lejosT < radio * .5) { // en el centro: el viento levanta y gira el vehículo
+          const fuerza = (1 - tipoAuto.blindaje * .8) * (1 + tornado.ef) / 3;
+          alto = fuerza * (1.5 + Math.sin(p.t * 9)); p.giro += dt * 3 * fuerza; p.v *= Math.exp(-dt * 2 * fuerza);
+          romper(tornado);
+        }
+      }
     }
     if (p.granizo > .15) avisar("granizo", "¡Granizo! Cada piedra suma daño.", 5);
-    if (d0 < .5 && p.danio >= .5) decir("El vehículo está bastante golpeado. Salí del granizo si querés volver con él.", 6);
+    if (d0 < .5 && p.danio >= .5) decir("El vehículo está muy golpeado y echa humo. Salí del peligro si querés volver con él.", 6);
+
+    // El dron
+    let d = p.dron;
+    if (d) {
+      Dron.volar(d, teclas, dt, limitar(1 - p.cerca / 2500, .1, 1));
+      p.bateria -= dt;
+      const Ld = tor.vivas(p.min, d.x, d.z);
+      d.golpes = granizoEn(Ld, d.x, d.z) > .2 ? d.golpes + dt : 0;
+      const chocado = tornado && tornado.k > .5 && Math.hypot(tornado.x - d.x, tornado.z - d.z) < 70 + tornado.ef * 35;
+      if (chocado || d.golpes > 4) { guardarDron(); p.dronPerdido = true; botonDron(); decir(chocado ? "¡El tornado se llevó el dron! Seguí con el vehículo." : "El granizo rompió el dron. Seguí con el vehículo.", 7); d = null; }
+      else if (p.bateria <= 0) { guardarDron(); decir("Sin batería: el dron volvió solo. Se recarga en el vehículo.", 6); d = null; }
+    } else p.bateria = Math.min(A.dron.bateria, p.bateria + dt * A.dron.recarga);
+    if (p.dron && p.danio > d0 + 1e-4) peligro = peligro || "⚠ ¡Tu vehículo está recibiendo daño!";
+    $("alerta").hidden = !peligro; $("alerta").textContent = peligro;
+
+    // "Ojo" es desde dónde se mira: el dron si está volando, si no el vehículo
+    const ojo = d || p, Lo = d ? tor.vivas(p.min, d.x, d.z) : L, lluvia = d ? tor.lluvia(Lo, ojo.x, ojo.z) : p.lluvia, granizo = d ? granizoEn(Lo, ojo.x, ojo.z) : p.granizo;
+    p.sombra = Lo.reduce((m, q) => Math.max(m, q.fuerza * limitar((q.radio * 3 - q.d) / (q.radio * 2), 0, 1)), 0);
+    p.verde = Lo.reduce((m, q) => Math.max(m, limitar((q.fuerza - .6) / .3, 0, 1) * limitar((q.radio * 2 - q.d) / q.radio, 0, 1)), 0);
 
     // Rayos
-    for (const r of tor.rayosEntre(antes, p.min, L)) {
-      const d = Math.hypot(r.x - p.x, r.z - p.z);
+    for (const r of tor.rayosEntre(antes, p.min, Lo)) {
+      const lejos = Math.hypot(r.x - ojo.x, r.z - ojo.z);
       p.marcas = (p.marcas || []).filter(m => p.min - m.min < 6); if (p.marcas.length < 250) p.marcas.push({ x: r.x, z: r.z, min: p.min });
-      if (d > 4500 || p.t - p.ultimoRayo < .25 + Math.random() * .5) continue;
+      if (lejos > 4500 || p.t - p.ultimoRayo < .25 + Math.random() * .5) continue;
       p.ultimoRayo = p.t; const tierra = Math.random() < .5;
-      const b = Mundo.rayo(r.x, r.z, tor.base, tierra); Sonido.trueno(d / KM);
+      const b = Mundo.rayo(r.x, r.z, tor.base, tierra); Sonido.trueno(lejos / KM);
+      if (b && lejos < 2000) p.rayoVisto = { km: lejos / KM, t: p.t }; // más lejos, el trueno casi no se oye
       if (b && p.camara && lleva("disparador") && p.t - (p.autoFoto || -9) > 2.5 && (enCuadro(b.x, b.alto * .5, b.z, .85))) p.disparar = p.t + .08;
-      if (b && d < 260) decir("¡Cayó muy cerca! Adentro del vehículo estás protegido por la chapa.", 4);
+      if (b && !d && lejos < 260) decir("¡Cayó muy cerca! Adentro del vehículo estás protegido por la chapa.", 4);
     }
     // Globo sonda
     if (p.globo) { p.globo.y += dt * 16; p.globo.x += tor.dir.x * dt * p.globo.y * .03; p.globo.z += tor.dir.z * dt * p.globo.y * .03; if (p.globo.y > 900) p.globo = null; }
 
     Mundo.actualizar({
-      t: p.t, sol: Tormentas.sol(exp.inicio + p.min * 60, zona.lat, zona.lon), base: tor.base, techo: tor.techo, dir: tor.dir, lista: L, sombra: p.sombra, lluvia: p.lluvia, granizo: p.granizo, verde: p.verde, salto: p.salto,
-      viento: limitar(1 - p.cerca / 2500, .1, 1), embudo: p.embudo && p.embudo.x != null ? p.embudo : null, globo: p.globo,
-      auto: { x: p.x, y: sacude > .3 ? Math.random() * sacude * .2 : 0, z: p.z, giro: p.giro, vel: p.v, volante: p.volante, rolido: p.volante * Math.min(1, p.v / 30) * -.035 }
+      t: p.t, sol: Tormentas.sol(exp.inicio + p.min * 60, zona.lat, zona.lon), base: tor.base, techo: tor.techo, dir: tor.dir, lista: Lo, sombra: p.sombra, lluvia, granizo, verde: p.verde, salto: p.salto,
+      viento: limitar(1 - p.cerca / 2500, .1, 1), embudo: p.embudo, globo: p.globo, dron: d,
+      auto: { x: p.x, y: alto || (sacude > .3 ? Math.random() * sacude * .2 : 0), z: p.z, giro: p.giro, vel: p.v, volante: p.volante, danio: p.danio, rolido: p.volante * Math.min(1, p.v / 30) * -.035 + (alto ? Math.sin(p.t * 7) * .2 : 0), cabeceo: alto ? Math.sin(p.t * 5) * .15 : 0 }
     }, dt);
     p.salto = false;
-    moverCamara(dt, sacude * .5);
-    Sonido.actualizar(Math.min(1, Math.abs(p.v) / 40), p.lluvia, limitar(1 - p.cerca / 1800, .08, 1) * (p.embudo ? 1.4 : .8), true);
+    moverCamara(dt, d ? lluvia * .2 : sacude * .5);
+    Sonido.actualizar(d ? .7 : Math.min(1, Math.abs(p.v) / 40), lluvia, limitar(1 - p.cerca / 1800, .08, 1) * (p.embudo ? 1.6 : .8), true);
 
     if (p.t > p.hasta && p.mensaje) { p.mensaje = ""; $("mensaje").textContent = ""; }
     if (!L.length && p.min > p.t0 + 30 && p.t > p.hasta) avisar("nada", tor.recorridos.length ? "Por acá no hay tormentas ahora. Podés esperar (⏩) o buscar en el mapa." : "El pronóstico prometía algo, pero hoy no se formó ninguna tormenta. Así es la caza.", 8);
-    if (p.danio >= 1) return terminar("El vehículo no da más");
+    if (p.danio >= 1) return terminar(lejosT < 250 ? "El tornado destrozó el vehículo" : "El vehículo no da más");
     if (p.min >= p.fin) return terminar("Se terminó la jornada");
   }
 
@@ -374,6 +414,8 @@ window.Juego = (function () {
     const p = partida, c = p.lista[0];
     $("reloj").textContent = reloj(exp, p.min) + " h · " + zona.nombre;
     let t = Math.round(Math.abs(p.v) * 36 / A.velocidadTiempo) + " km/h · Fotos " + p.fotos.length + "/" + A.fotosMaximas;
+    if (p.viaje) t += " · 🚀 x" + A.velocidadViaje;
+    if (p.dron) t += "\n🚁 Batería " + Math.ceil(p.bateria) + " s · altura " + n(p.dron.y * 10) + " m · a " + n(Math.hypot(p.dron.x - p.x, p.dron.z - p.z) / KM, 1) + " km";
     if (c) t += "\nTormenta a " + n(p.cerca / KM, 1) + " km al " + rumbo(c.nucleo.x - p.x, c.nucleo.z - p.z);
     if (lleva("estacion")) t += "\n" + n(tor.dato("temperature_2m", p.min) - p.sombra * 4 - p.lluvia * 5) + " °C · rocío " + n(tor.dato("dew_point_2m", p.min)) + " °C · viento " + n(tor.dato("wind_speed_10m", p.min) + p.sombra * 25 + p.granizo * 40) + " km/h";
     $("estado").textContent = t; $("danio").firstElementChild.style.width = Math.min(100, p.danio * 100) + "%";
@@ -393,8 +435,7 @@ window.Juego = (function () {
       g.addColorStop(0, f > .72 ? "#e0338fee" : f > .55 ? "#e4572eee" : "#f5c542dd"); g.addColorStop(.4, f > .55 ? "#f5c542cc" : "#59b86acc"); g.addColorStop(.75, "#3fae7a99"); g.addColorStop(1, "#3fae7a00");
       x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
       const v = Math.hypot(q.vx, q.vz); if (v > 2) { const ux = q.vx / v, uz = q.vz / v; x.strokeStyle = "#fff"; x.lineWidth = 3; x.beginPath(); x.moveTo(px, py); x.lineTo(px + ux * 34, py + uz * 34); x.lineTo(px + ux * 24 - uz * 7, py + uz * 24 + ux * 7); x.moveTo(px + ux * 34, py + uz * 34); x.lineTo(px + ux * 24 + uz * 7, py + uz * 24 - ux * 7); x.stroke(); }
-      if (p.embudo && p.embudo.id === q.id) { x.font = "26px sans-serif"; x.fillStyle = "#fff"; x.fillText("🌪", X(q.muro.x) - 13, Y(q.muro.z) + 9); }
-    }
+          }
     if (lleva("rayos")) for (const m of p.marcas || []) { x.globalAlpha = 1 - (p.min - m.min) / 6; x.fillStyle = "#ffe14d"; x.fillRect(X(m.x) - 2.5, Y(m.z) - 2.5, 5, 5); }
     x.globalAlpha = 1; x.font = "600 19px sans-serif"; x.textAlign = "center";
     // Pueblos conocidos y, en el borde, las tormentas que quedan fuera del mapa
@@ -404,6 +445,9 @@ window.Juego = (function () {
       const f = (ALCANCE - 260) / m; x.fillStyle = "#ffc83d"; x.fillText("⛈ " + Math.round(Math.hypot(dx, dz) / KM) + " km", limitar(W / 2 + dx * f * k, 44, W - 44), limitar(W / 2 + dz * f * k, 22, W - 8));
     }
     if (p.destino) { x.strokeStyle = "#ffc83d"; x.lineWidth = 3; x.setLineDash([8, 6]); x.beginPath(); x.moveTo(W / 2, W / 2); for (const q of p.ruta) x.lineTo(X(q.x), Y(q.z)); x.stroke(); x.setLineDash([]); x.beginPath(); x.arc(X(p.destino.x), Y(p.destino.z), 8, 0, 7); x.stroke(); }
+    // El tornado se ve siempre; el dron también
+    if (p.embudo) { x.font = "30px sans-serif"; x.fillStyle = "#fff"; x.fillText("🌪", limitar(X(p.embudo.x), 20, W - 20), limitar(Y(p.embudo.z) + 10, 30, W - 6)); }
+    if (p.dron) { x.fillStyle = "#4fd1ff"; x.beginPath(); x.arc(limitar(X(p.dron.x), 8, W - 8), limitar(Y(p.dron.z), 8, W - 8), 9, 0, 7); x.fill(); }
     const dir = p.camara ? p.mira : p.giro;
     x.save(); x.translate(W / 2, W / 2); x.rotate(-dir); x.fillStyle = "#ffc83d"; x.beginPath(); x.moveTo(0, -15); x.lineTo(10, 11); x.lineTo(0, 5); x.lineTo(-10, 11); x.fill();
     if (p.camara) { x.fillStyle = "#ffffff26"; const a = fovFoto() * Mundo.camara.aspect / 2 * Math.PI / 180; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 90, -Math.PI / 2 - a, -Math.PI / 2 + a); x.fill(); }
@@ -419,12 +463,12 @@ window.Juego = (function () {
     Sonido.actualizar(0, 0, 0, false);
     const mejor = p.fotos.reduce((m, f) => !m || f.puntos > m.puntos ? f : m, null), P = A.puntos;
     const entro = p.inmerso >= 3 ? P.entrar : p.inmerso > 0 || p.avisos.cerca ? Math.round(P.entrar * .4) : 0;
-    const ciencia = Math.min(P.ciencia, (lleva("estacion") && p.muestras > 3 ? 6 : p.avisos.cerca && lleva("estacion") ? 3 : 0) + p.globoPuntos);
+    const ciencia = Math.min(P.ciencia, (lleva("estacion") && p.muestras > 3 ? 6 : p.avisos.cerca && lleva("estacion") ? 3 : 0) + p.globoPuntos + Math.round(p.ciencia / 3));
     const vehiculo = p.avisos.cerca || p.inmerso ? Math.round(P.vehiculo * (1 - Math.min(1, p.danio))) : 0;
     const filas = [
       ["La foto", mejor ? mejor.puntos : 0, P.foto, mejor ? "La mejor muestra " + mejor.partes.join(", ") + "." : "No sacaste ninguna foto."],
       ["Entrar en la tormenta", entro, P.entrar, entro === P.entrar ? "Estuviste adentro." : entro ? "Te acercaste, pero no llegaste al corazón." : "No llegaste a la tormenta."],
-      ["Ciencia", ciencia, P.ciencia, lleva("estacion") || lleva("globo") ? "Datos de la estación y del globo." : "Sin estación ni globo no hay mediciones."],
+      ["Ciencia", ciencia, P.ciencia, ciencia ? "Sumaste " + p.ciencia + " puntos de ciencia midiendo. Rango: " + Red.rango() + "." : "Usá el botón Medir, la estación o el globo."],
       ["Cuidar el vehículo", vehiculo, P.vehiculo, vehiculo || p.danio ? "Daño: " + Math.round(Math.min(1, p.danio) * 100) + " %." : "Solo cuenta si llegaste cerca de la tormenta."]
     ];
     const total = filas.reduce((s, f) => s + f[1], 0);
@@ -433,9 +477,10 @@ window.Juego = (function () {
     $("desglose").replaceChildren(...filas.map(([nombre, v, max, texto]) => { const li = crear("li"), d = crear("div"); d.append(crear("strong", nombre), crear("small", texto)); li.append(d, crear("strong", v + " / " + max)); return li; }));
     $("fotos").replaceChildren(...(p.fotos.length ? [...p.fotos].sort((a, b) => b.puntos - a.puntos).map((f, i) => {
       const g = crear("figure"), im = crear("img"), c = crear("figcaption", f.puntos + " puntos · "), a = crear("a", "Guardar");
-      im.src = f.url; im.alt = "Foto con " + f.partes.join(", "); a.href = f.url; a.download = "cazatormentas-" + (i + 1) + ".jpg"; c.append(a); g.append(im, c); return g;
+      im.src = f.url; im.alt = "Foto con " + f.partes.join(", "); a.href = f.url; a.download = "cazatormentas-" + (i + 1) + ".jpg"; c.append(a, botonPublicar(f)); g.append(im, c); return g;
     }) : [crear("p", "Ninguna todavía.", "nota")]));
     verdad(p);
+    $("cuaderno").replaceChildren(...(p.cuaderno.length ? p.cuaderno : ["No anotaste ninguna medición."]).map(t => crear("li", t)));
     if (exp.id !== "hoy") guardar("record-" + exp.id, Math.max(total, leer("record-" + exp.id) || 0));
     partida = null; camaraFoto(false); ir("fin"); $("fin").scrollTop = 0;
   }
@@ -453,18 +498,21 @@ window.Juego = (function () {
   }
 
   // ---------- Controles ----------
-  const CODIGOS = { ArrowUp: "adelante", KeyW: "adelante", ArrowDown: "atras", KeyS: "atras", ArrowLeft: "izq", KeyA: "izq", ArrowRight: "der", KeyD: "der" };
+  const CODIGOS = { KeyQ: "subir", KeyE: "bajar", ArrowUp: "adelante", KeyW: "adelante", ArrowDown: "atras", KeyS: "atras", ArrowLeft: "izq", KeyA: "izq", ArrowRight: "der", KeyD: "der" };
   function controles() {
     addEventListener("keydown", e => {
       if (pantallaActual !== "jugar") return;
       const t = CODIGOS[e.code];
       if (t) { e.preventDefault(); teclas[t] = true; return; }
       if (e.repeat) return;
-      if (e.code === "Space") { e.preventDefault(); partida.camara ? sacarFoto() : camaraFoto(true); }
+      if (e.code === "Space") { e.preventDefault(); partida.camara || partida.dron ? sacarFoto() : camaraFoto(true); }
+      else if (e.code === "KeyV") viaje();
+      else if (e.code === "KeyR") dron();
+      else if (e.code === "KeyM") medir();
       else if (e.code === "KeyC") camaraFoto(!partida.camara);
       else if (e.code === "KeyT") esperar();
       else if (e.code === "KeyG" && lleva("globo")) globo();
-      else if (e.code === "Escape") camaraFoto(false);
+      else if (e.code === "Escape") { camaraFoto(false); $("ciencia").hidden = true; }
     });
     addEventListener("keyup", e => { const t = CODIGOS[e.code]; if (t) teclas[t] = false; });
     addEventListener("blur", () => { for (const k in teclas) delete teclas[k]; });
@@ -485,8 +533,11 @@ window.Juego = (function () {
     v.addEventListener("wheel", e => { if (partida && partida.camara) $("zoom").value = +$("zoom").value - Math.sign(e.deltaY) * 8; }, { passive: true });
     $("mini").addEventListener("click", e => {
       const p = partida; if (!p) return; const r = e.target.getBoundingClientRect();
-      camaraFoto(false); irA(p.x + ((e.clientX - r.left) / r.width - .5) * 2 * ALCANCE, p.z + ((e.clientY - r.top) / r.height - .5) * 2 * ALCANCE);
+      camaraFoto(false); p.persigue = 0; irA(p.x + ((e.clientX - r.left) / r.width - .5) * 2 * ALCANCE, p.z + ((e.clientY - r.top) / r.height - .5) * 2 * ALCANCE);
     });
+    for (const [id, f] of [["bViaje", viaje], ["bDron", dron], ["bMedir", medir]]) $(id).onclick = e => { e.currentTarget.blur(); f(); };
+    $("bPublicar").onclick = e => { e.currentTarget.blur(); publicar(partida.ultima, e.currentTarget); };
+    $("bRed").onclick = () => abrirRed("menu"); $("bRedFin").onclick = () => abrirRed("fin"); $("volverRed").onclick = () => ir(vuelveA);
     $("bCamara").onclick = e => { e.currentTarget.blur(); camaraFoto(!partida.camara); };
     $("bFoto").onclick = e => { e.currentTarget.blur(); sacarFoto(); };
     $("bEsperar").onclick = e => { e.currentTarget.blur(); esperar(); };
@@ -494,13 +545,144 @@ window.Juego = (function () {
     let callado = false; $("bSonido").onclick = e => { callado = !callado; Sonido.silenciar(callado); e.currentTarget.textContent = callado ? "🔇" : "🔊"; e.currentTarget.blur(); };
     $("bFin").onclick = () => terminar("Terminaste la cacería");
   }
-  function esperar() { const p = partida; p.rapido = !p.rapido; $("bEsperar").setAttribute("aria-pressed", p.rapido); }
+  function esperar() { const p = partida; if (p.viaje) botonViaje(false); p.rapido = !p.rapido; $("bEsperar").setAttribute("aria-pressed", p.rapido); }
   function globo() {
     const p = partida; if (p.globoUsado) return;
     const c = p.lista.find(q => q.d < 1500 + q.radio);
     if (!c) return decir("Guardá el globo: soltalo a menos de 15 km de una tormenta.", 5);
     p.globoUsado = true; p.globoPuntos = Math.round(9 * limitar(c.fuerza * 1.3, .5, 1)); p.globo = { x: p.x, y: 4, z: p.z }; $("bGlobo").disabled = true;
     decir("Globo en el aire: está midiendo temperatura y viento en la tormenta.", 6);
+  }
+
+  // ---------- Qué hay en un punto ----------
+  const estaDentro = (L, x, z) => L.some(q => q.fuerza > .5 && Math.hypot(q.nucleo.x - x, q.nucleo.z - z) < q.radio * .55);
+  const granizoEn = (L, x, z) => L.reduce((m, q) => Math.max(m, q.fuerza > .72 ? limitar(1 - Math.hypot(q.muro.x * .4 + q.nucleo.x * .6 - x, q.muro.z * .4 + q.nucleo.z * .6 - z) / (q.radio * .45), 0, 1) * (q.fuerza - .7) / .3 : 0), 0);
+
+  // ---------- Viaje rápido ----------
+  function botonViaje(si) { if (partida) partida.viaje = si; $("bViaje").setAttribute("aria-pressed", si); }
+  function viaje() {
+    const p = partida; if (p.viaje) return botonViaje(false);
+    if (p.dron) return decir("Guardá el dron antes de usar el viaje rápido.", 4);
+    if (!p.destino) { // sin destino elegido, va a buscar la tormenta más cercana
+      if (!p.lista.length) return decir("No hay tormentas a la vista. Tocá el mapa para elegir adónde ir, o usá Esperar.", 5);
+      if (p.cerca < 900) return decir("Ya estás al lado de la tormenta.", 4);
+      perseguir();
+    }
+    camaraFoto(false); p.rapido = false; $("bEsperar").setAttribute("aria-pressed", false); botonViaje(true);
+    decir("¡Viaje rápido! Todo pasa " + A.velocidadViaje + " veces más rápido.", 4);
+  }
+  // Va a un punto un poco adelante de la tormenta, y lo corrige mientras ella se mueve
+  const delante = c => ({ x: c.nucleo.x + c.dir.x * 500, z: c.nucleo.z + c.dir.z * 500 });
+  function perseguir() { const p = partida, c = p.lista[0]; if (!c) return; const q = delante(c); p.persigue = c.id + 1; irA(q.x, q.z, true); }
+  function seguirTormenta() {
+    const p = partida; if (!p.persigue || !p.destino) return;
+    const c = p.lista.find(q => q.id === p.persigue - 1); if (!c) return;
+    const q = delante(c); if (Math.hypot(q.x - p.destino.x, q.z - p.destino.z) > 500) irA(q.x, q.z, true);
+  }
+
+  // ---------- Dron ----------
+  function botonDron() {
+    const p = partida, b = $("bDron"); b.textContent = p && p.dron ? "🚗 Guardar dron" : "🚁 Lanzar dron"; b.disabled = !!(p && p.dronPerdido);
+  }
+  function guardarDron() {
+    partida.dron = null; for (const k in teclas) delete teclas[k];
+    $("altura").hidden = true; $("bFoto").hidden = true; $("bCamara").hidden = false; botonDron();
+  }
+  function dron() {
+    const p = partida; if (p.dron) { guardarDron(); return decir("Dron guardado. La batería se recarga.", 4); }
+    if (p.dronPerdido) return;
+    if (p.bateria < 15) return decir("Batería baja: esperá un poco a que se recargue.", 4);
+    camaraFoto(false); botonViaje(false);
+    const c = p.lista[0], haciaTormenta = c ? Math.atan2(-(c.x - p.x), -(c.z - p.z)) : p.giro;
+    if (!p.destino && c && p.cerca > 900) perseguir(); // el vehículo sigue solo hacia la tormenta
+    p.dron = Dron.despegar(p.x, p.z, haciaTormenta); for (const k in teclas) delete teclas[k];
+    $("altura").hidden = false; $("bFoto").hidden = false; $("bCamara").hidden = true; botonDron();
+    decir("¡Dron en el aire! ▲ avanza, ◀ ▶ doblan, Q sube, E baja, espacio saca la foto. " + (p.destino ? "El vehículo sigue solo." : ""), 8);
+  }
+
+  // ---------- Tornados ----------
+  function moverTornado(L, dt, rapido) {
+    const p = partida;
+    if (!p.embudo && A.embudos && !p.rapido && p.t > p.proximoTornado) {
+      // Nacen en tormentas fuertes, sobre todo si giran
+      const giro = q => Math.max(q.giro, q.fuerza > .8 ? .25 : 0), q = L.find(q => giro(q) > .2 && q.fuerza > .65 && q.d < 3500);
+      if (q && Math.random() < dt * rapido * .06 * giro(q) * A.frecuenciaTornados) {
+        const ef = Math.min(3, Math.floor(Math.random() * (1.5 + q.giro * 3)));
+        // Algunos vienen derecho hacia donde estás; otros siguen a la tormenta
+        const hacia = Math.random() < .5 ? Math.atan2(p.z - q.muro.z, p.x - q.muro.x) : Math.atan2(q.dir.z, q.dir.x) + (Math.random() - .5);
+        const v = 12 + Math.random() * 10;
+        p.embudo = { numero: ++p.tornados, ef, x: q.muro.x, z: q.muro.z, vx: Math.cos(hacia) * v, vz: Math.sin(hacia) * v, k: 0, edad: 0, dura: 40 + Math.random() * 30, rompio: false };
+        decir("¡Se está formando un tornado! Sacale una foto, pero no dejes que te alcance.", 7);
+      }
+    }
+    const em = p.embudo; if (!em) return;
+    em.edad += dt * (p.rapido ? rapido : 1); em.k = limitar(Math.min(em.edad / 8, (em.dura - em.edad) / 6), 0, 1);
+    em.x += (em.vx + Math.sin(em.edad * .6) * 8) * dt; em.z += (em.vz + Math.cos(em.edad * .5) * 8) * dt;
+    if (em.edad > em.dura) { p.embudo = null; p.proximoTornado = p.t + 25; }
+  }
+  // Un golpe directo puede romper un instrumento
+  function romper(em) {
+    const p = partida; if (em.rompio) return; em.rompio = true;
+    const sanos = equipo.filter(id => !p.rotos[id]); if (!sanos.length || Math.random() < tipoAuto.blindaje) return;
+    const id = sanos[Math.floor(Math.random() * sanos.length)]; p.rotos[id] = true;
+    Mundo.vehiculo(tipoAuto, sanos.filter(q => q !== id)); $("bGlobo").hidden = !lleva("globo");
+    decir("¡El tornado te rompió un instrumento: " + A.instrumentos.find(i => i.id === id).nombre.toLowerCase() + "!", 6);
+  }
+
+  // ---------- Mediciones científicas ----------
+  function situacion() {
+    const p = partida, c = p.lista[0], em = p.embudo, d = p.dron, km = em ? Math.hypot(em.x - p.x, em.z - p.z) / KM : 1e9;
+    const Ld = d ? tor.vivas(p.min, d.x, d.z) : null;
+    return {
+      lleva, lluvia: p.lluvia, granizo: p.granizo, cerca: p.cerca, tormenta: d && Ld[0] ? Ld[0].id : c ? c.id : "-",
+      rayo: p.rayoVisto && p.t - p.rayoVisto.t < 12 ? p.rayoVisto : null,
+      tornado: em && em.k > .5 && km < 25 ? { ef: em.ef, km, numero: em.numero } : null,
+      dron: d && { y: d.y, cerca: Ld[0] ? Math.hypot(Ld[0].nucleo.x - d.x, Ld[0].nucleo.z - d.z) : 1e9 },
+      temperatura: tor.dato("temperature_2m", p.min) - p.sombra * 4 - p.lluvia * 5,
+      viento: tor.dato("wind_speed_10m", p.min) + p.sombra * 25 + p.granizo * 40 + (km < 5 ? 80 : 0)
+    };
+  }
+  function medir() {
+    const panel = $("ciencia"); if (!panel.hidden) { panel.hidden = true; return; }
+    const p = partida, s = situacion(), cerrar = crear("button", "Cerrar"); cerrar.onclick = () => panel.hidden = true;
+    const botones = Ciencia.MEDICIONES.map(m => {
+      const clave = Ciencia.clave(m, s), falta = p.medido[clave] ? "Ya la hiciste en esta tormenta." : m.falta(s), b = crear("button", m.icono + " " + m.nombre + " · " + m.puntos);
+      b.disabled = !!falta; if (falta) b.append(crear("small", falta));
+      b.onclick = () => {
+        if (partida !== p) return;
+        if (!m.pregunta) { p.medido[clave] = true; anotar(m.puntos, m.medir(s)); panel.hidden = true; return; }
+        const q = m.pregunta(s);
+        panel.replaceChildren(crear("p", q.texto), ...q.opciones.map(o => {
+          const r = crear("button", o.texto);
+          r.onclick = () => {
+            if (partida !== p) return; p.medido[clave] = true; panel.hidden = true;
+            if (o.bien) anotar(m.puntos, q.dato); else decir("Casi. La respuesta era: " + q.dato + ".", 7);
+          };
+          return r;
+        }));
+      };
+      return b;
+    });
+    panel.replaceChildren(crear("p", "¿Qué querés medir? Tus datos ayudan a la ciencia."), ...botones, cerrar); panel.hidden = false;
+  }
+  function anotar(puntos, dato) {
+    const p = partida, ascenso = Red.sumarCiencia(puntos); p.ciencia += puntos; p.cuaderno.push(reloj(exp, p.min) + " h · " + dato + " (+" + puntos + ")");
+    decir("+" + puntos + " de ciencia. " + dato + "." + (ascenso ? " 🏅 ¡Nuevo rango: " + ascenso + "!" : ""), 7);
+  }
+
+  // ---------- TormentaGram ----------
+  let vuelveA = "menu";
+  function abrirRed(desde) { vuelveA = desde; ir("red"); $("red").scrollTop = 0; Red.dibujar(); }
+  setInterval(() => {
+    if (pantallaActual === "red") Red.dibujar();
+    else if (partida) { const o = Red.revisar(); if (o.length) decir("🏅 Objetivo cumplido: " + o.map(x => x.nombre).join(" y ") + ".", 7); }
+  }, 1000);
+  function publicar(foto, boton) {
+    if (!foto || foto.publicada) return; foto.publicada = true; boton.disabled = true; boton.textContent = "✓ Publicada";
+    Red.publicar(foto).then(() => { if (partida) decir("📲 Publicada en TormentaGram. ¡Ya están llegando los likes!", 5); });
+  }
+  function botonPublicar(f) {
+    const b = crear("button", f.publicada ? "✓ Publicada" : "📲 Publicar"); b.type = "button"; b.disabled = !!f.publicada; b.onclick = () => publicar(f, b); return b;
   }
 
   // ---------- Bucle ----------
@@ -510,7 +692,7 @@ window.Juego = (function () {
     const dt = Math.min(.05, (ahora - antes) / 1000 || .016), real = (ahora - antes) / 1000; antes = ahora;
     if (!partida || document.hidden) return;
     paso(dt); if (!partida) return;
-    Mundo.dibujar(partida.camara); Mundo.adaptar(real);
+    Mundo.dibujar(partida.camara && !partida.dron); Mundo.adaptar(real);
     if (partida.disparar && partida.t >= partida.disparar) { partida.disparar = 0; partida.autoFoto = partida.t; sacarFoto(); }
     if (ahora - ultimoHud > 120) { ultimoHud = ahora; pueblosMapa = exp.zonas.map(z => ({ ...tor.aXZ(z.lat, z.lon), nombre: z.nombre })); hud(); }
   }
@@ -533,5 +715,5 @@ window.Juego = (function () {
     controles(); menu(); requestAnimationFrame(cuadro);
   }
   arrancar();
-  return { get partida() { return partida; }, get tormentas() { return tor; }, sacarFoto, camaraFoto, irA, terminar, paso };
+  return { get partida() { return partida; }, get tormentas() { return tor; }, viaje, dron, medir, sacarFoto, camaraFoto, irA, terminar, paso };
 })();
