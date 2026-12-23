@@ -332,6 +332,7 @@
       const anterior = horas[paso];
       zona = { puntos, datos, norte, sur, oeste, este };
       datosCiudad = deCiudad;
+      if (vivo && vivo.horas) verCuadro(cuadro); // la hora del radar pasa a la hora local de la ciudad nueva
       const ahora = Math.floor(Date.now() / 3600000) * 3600;
       horas = datos[0].hourly.time.filter(t => t >= ahora);
       if (!horas.length) horas = datos[0].hourly.time;
