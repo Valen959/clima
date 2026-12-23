@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>El clima de Valentino</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="estilos.css?v=6">
+<link rel="stylesheet" href="estilos.css?v=7">
 </head>
 <body>
 <aside id="panel">
@@ -30,6 +30,7 @@
       <p id="resumenCaza"></p>
       <ul id="porque"></ul>
       <dl id="datosCaza"></dl>
+      <p id="alertas"></p>
     </div>
     <h3>El tiempo a esa hora</h3>
     <dl id="valores"></dl>
@@ -90,9 +91,14 @@
   <div id="aviso" role="status" hidden></div>
   <div id="pie">
     <div id="leyenda"><div class="fila"><strong id="nombreCapa"></strong><button id="queEs" type="button" aria-expanded="false">¿Qué significa esto?</button></div><div id="barra"></div><div id="marcas"></div>
+      <p id="leyendaVivo" hidden></p>
       <p id="fuente"></p>
       <label id="elegirMes" hidden>Mes <select id="mes"></select></label></div>
     <p id="explica" hidden></p>
+    <div id="vivo" hidden>
+      <button id="animarVivo" type="button" aria-label="Animar el radar">▶</button>
+      <div><output id="horaVivo"></output><input id="cursorVivo" type="range" min="0" max="0" value="0" aria-label="Hora de la imagen"></div>
+    </div>
     <div id="tiempo">
       <button id="animar" type="button" aria-label="Animar">▶</button>
       <div id="linea"><output id="hora"></output><input id="cursor" type="range" min="0" max="1" value="0" aria-label="Hora del pronóstico"><div id="dias"></div></div>
@@ -100,12 +106,13 @@
   </div>
 </main>
 <script src="vendor/leaflet.js"></script>
-<script src="datos/geografia.js?v=6"></script>
-<script src="js/configuracion.js?v=6"></script>
-<script src="js/caza.js?v=6"></script>
-<script src="js/capas.js?v=6"></script>
-<script src="js/bitacora.js?v=6"></script>
-<script src="js/clima.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="datos/geografia.js?v=7"></script>
+<script src="js/configuracion.js?v=7"></script>
+<script src="js/caza.js?v=7"></script>
+<script src="js/vivo.js?v=7"></script>
+<script src="js/capas.js?v=7"></script>
+<script src="js/bitacora.js?v=7"></script>
+<script src="js/clima.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>

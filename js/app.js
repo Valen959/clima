@@ -14,6 +14,7 @@
 
   // ---------- Lo que la página recuerda mientras está abierta ----------
   let capa = CAPAS[CONFIG.capaInicial] ? CONFIG.capaInicial : "temperatura";
+  const elegida = () => capa;
   let ciudad = null;        // { nombre, detalle, lat, lon }
   let datosCiudad = null;   // pronóstico del lugar elegido
   let zona = null;          // { puntos, xs, ys, datos, oeste, este, norte, sur }
@@ -159,7 +160,56 @@
     return r;
   }
 
+  // ---------- En vivo ----------
+  let vivo = null, cuadro = 0, relojVivo = null, turnoVivo = 0;
+  function detenerVivo() { clearInterval(relojVivo); relojVivo = null; $("animarVivo").textContent = "▶"; }
+  function sacarVivo() {
+    turnoVivo++; detenerVivo();
+    if (vivo) vivo.capas.concat(vivo.sinRadar || []).forEach(c => c.remove());
+    vivo = null;
+  }
+  const horaCorta = t => fecha(t, { hour: "2-digit", minute: "2-digit" });
+  function verCuadro(n) {
+    cuadro = n; $("cursorVivo").value = n;
+    vivo.capas.forEach((c, i) => c.setOpacity(i === n ? 0.8 : 0));
+    const min = Math.max(0, Math.round((Date.now() / 1000 - vivo.horas[n]) / 60));
+    $("horaVivo").textContent = "Radar de las " + horaCorta(vivo.horas[n]) + ", hace " + min + " minutos";
+  }
+  async function ponerVivo() {
+    sacarVivo();
+    const turno = turnoVivo, k = capa;
+    $("animarVivo").hidden = $("cursorVivo").hidden = k !== "radar";
+    if (k === "satelite") {
+      const s = Vivo.satelite(mapa.getCenter().lng), c = s.crear().addTo(mapa);
+      vivo = { capas: [c], fuente: s.fuente };
+      $("fuente").replaceChildren("Fuente: ", enlaceFuente(s.fuente), ".");
+      $("horaVivo").textContent = "Última imagen disponible. Suele tener entre 15 y 40 minutos.";
+      return;
+    }
+    $("horaVivo").textContent = "Trayendo el radar…";
+    try {
+      const r = await Vivo.radar();
+      if (turno !== turnoVivo) return;
+      vivo = r;
+      vivo.sinRadar.addTo(mapa);
+      vivo.capas[vivo.capas.length - 1].addTo(mapa); // las demás se bajan solo si hacen falta
+      $("cursorVivo").max = vivo.capas.length - 1;
+      verCuadro(vivo.capas.length - 1);
+    } catch (e) { if (turno === turnoVivo) $("horaVivo").textContent = "No se pudo traer el radar. Probá en un minuto."; }
+  }
+  const todosLosCuadros = () => vivo.capas.forEach(c => { if (!mapa.hasLayer(c)) c.addTo(mapa); });
+  $("cursorVivo").oninput = e => { if (!vivo) return; detenerVivo(); todosLosCuadros(); verCuadro(+e.target.value); };
+  $("animarVivo").onclick = () => {
+    if (relojVivo) return detenerVivo();
+    if (!vivo) return;
+    todosLosCuadros(); $("animarVivo").textContent = "❚❚";
+    relojVivo = setInterval(() => verCuadro((cuadro + 1) % vivo.capas.length), 700);
+  };
+  // Mientras se mira una capa en vivo, se renueva cada 10 minutos
+  setInterval(() => { if (CAPAS[capa].vivo && !relojVivo && !document.hidden) ponerVivo(); }, 600000);
+
   function pintar() {
+    if (CAPAS[capa].vivo) { imagen.remove(); pintado = null; mostrarValor(); if (zona) { pintarIsobaras(); pintarFlechas(); } return; }
     if (!zona) return;
     if (CAPAS[capa].historica && !historia) { imagen.remove(); pintado = null; mostrarValor(); return; }
     const z = CAPAS[capa].historica ? campoHistorico(tela.width, tela.height) : campo(capa, tela.width, tela.height), img = pincel.createImageData(tela.width, tela.height);
@@ -290,7 +340,7 @@
       $("cursor").max = horas.length - 1;
       armarDias(); armarSemana(); actualizar();
       aviso("");
-      if (ciudad) buscarOportunidades(turno);
+      if (ciudad) { buscarOportunidades(turno); mostrarAlertas(turno); }
     } catch (e) {
       if (turno !== pedido) return;
       aviso(e.message);
@@ -415,14 +465,14 @@
     return p;
   }
   // Las mejores horas de cada día en cada punto, si llegan al puntaje mínimo
-  function oportunidades(c, datos) {
+  function oportunidades(c, datos, minimo) {
     const lista = [];
     for (const d of datos) {
       if (d.elevation === 0) continue; // casi siempre es mar
       const lugar = { lat: d.hourly.lat, lon: d.hourly.lon }, a = Caza.distancia(c, lugar);
       for (const [dia, ii] of diasDe(d.hourly)) {
         const m = Caza.mejor(d.hourly, ii);
-        if (m.v >= CONFIG.puntajeMinimo) lista.push({ v: m.v, t: d.hourly.time[m.i], dia, km: a.km, grados: a.grados, ...lugar });
+        if (m.v >= minimo) lista.push({ v: m.v, t: d.hourly.time[m.i], dia, km: a.km, grados: a.grados, ...lugar });
       }
     }
     return lista;
@@ -444,6 +494,7 @@
     b.type = "button";
     b.append(crear("strong", sobre10(z.v)), " " + nombreDia(z.t) + " a las " + soloHora(z.t) + ", " +
       (z.km < 25 ? "acá mismo" : "a " + (Math.round(z.km / 10) * 10).toLocaleString("es") + " km al " + rumbo(z.grados) + (cerca ? ", por la zona de " + cerca : "")));
+    if (z.v >= 7.5) b.append(crear("small", "Peligrosa: mirarla solo desde un lugar cerrado."));
     b.onclick = () => {
       detener();
       marcaZona.setLatLng([z.lat, z.lon]).addTo(mapa);
@@ -452,6 +503,15 @@
     };
     li.append(b); return li;
   }
+  async function mostrarAlertas(turno) {
+    const c = ciudad, mundo = enlaceFuente({ texto: "lista mundial de la OMM", enlace: "https://severeweather.wmo.int/list.html" });
+    $("alertas").replaceChildren("Alertas oficiales: miralas en la ", mundo, " o en el servicio meteorológico de tu país.");
+    const a = await Vivo.alertas(c.lat, c.lon);
+    if (turno !== pedido || !a) return;
+    const nws = enlaceFuente({ texto: "National Weather Service", enlace: "https://www.weather.gov/" });
+    $("alertas").replaceChildren(crear("strong", a.length ? "Alertas oficiales ahora: " + [...new Set(a)].join(", ") + ". " : "Sin alertas oficiales ahora. "), "Fuente: ", nws, ".");
+  }
+
   async function buscarOportunidades(turno) {
     const c = ciudad;
     const escribir = (texto, zonas) => { $("textoZonas").textContent = texto; $("zonas").replaceChildren(...zonas.map(filaZona)); };
@@ -460,7 +520,8 @@
     try {
       const vecinos = await Clima.grilla(puntosCerca(c));
       if (turno !== pedido) return;
-      const todas = oportunidades(c, [datosCiudad].concat(vecinos, zona.datos));
+      let datos = [datosCiudad].concat(vecinos, zona.datos);
+      const todas = oportunidades(c, datos, CONFIG.puntajeMinimo);
       const cerca = elegir(todas.filter(z => z.km <= CERCA).sort((a, b) => b.v - a.v), 5, 120);
       const aviso = " Las horas son las de " + (c.nombre === "Punto elegido" ? "ese punto" : c.nombre) + ".";
       if (cerca.length) return escribir("Las mejores a menos de " + CERCA + " km, en los próximos " + CONFIG.dias + " días." + aviso, cerca);
@@ -474,9 +535,15 @@
         }
         const d = await Clima.grilla(anillos);
         if (turno !== pedido) return;
-        lejos = oportunidades(c, d);
+        datos = datos.concat(d);
+        lejos = oportunidades(c, d, CONFIG.puntajeMinimo);
       }
       const n = elegir(lejos.sort((a, b) => a.km - b.km || b.v - a.v), 3, 300);
+      if (!n.length) {
+        // Ni lejos hay algo bueno: por lo menos muestra lo mejor que se vio
+        const flojas = elegir(oportunidades(c, datos, 1).sort((a, b) => b.v - a.v), 3, 300);
+        if (flojas.length) return escribir("Está todo tranquilo: no encontré oportunidades a menos de " + LEJOS[2].toLocaleString("es") + " km. Esto es lo mejor que vi, con puntaje bajo." + aviso, flojas);
+      }
       escribir(n.length ? "No hay oportunidades a menos de " + CERCA + " km en los próximos " + CONFIG.dias + " días. Estas son las más cercanas que encontré." + aviso
         : "No encontré oportunidades a menos de " + LEJOS[2].toLocaleString("es") + " km en los próximos " + CONFIG.dias + " días.", n);
     } catch (e) { if (turno === pedido) escribir("No se pudo buscar alrededor. " + e.message, []); }
@@ -498,6 +565,7 @@
   }
 
   function dibujarGrafico() {
+    const capa = CAPAS[elegida()].vivo ? "caza" : elegida(); // lo que está en vivo no tiene pronóstico
     if (CAPAS[capa].historica) {
       if (historia) dibujarMeses(); else { $("tituloGrafico").textContent = CAPAS[capa].nombre; $("grafico").textContent = "Trayendo los datos…"; }
       return;
@@ -576,11 +644,14 @@
     const a = crear("a", f.texto); a.href = f.enlace; a.target = "_blank"; a.rel = "noopener"; return a;
   }
   const otras = [
+    ["Satélite: América, Pacífico y este de Asia", { texto: "NASA GIBS, con GOES (NOAA) e Himawari (JMA)", enlace: "https://www.earthdata.nasa.gov/gibs" }],
+    ["Satélite: Europa, África y oeste de Asia", { texto: "EUMETSAT, satélites Meteosat", enlace: "https://view.eumetsat.int/" }],
+    ["Alertas oficiales", { texto: "Organización Meteorológica Mundial y, en Estados Unidos, National Weather Service", enlace: "https://severeweather.wmo.int/" }],
     ["Buscador de ciudades", { texto: "GeoNames, a través de Open-Meteo", enlace: "https://www.geonames.org/" }],
     ["Costas, límites y nombres del mapa", { texto: "Natural Earth, de dominio público", enlace: "https://www.naturalearthdata.com/" }],
     ["Licencias", { texto: "Open-Meteo: CC BY 4.0. Rayos históricos (WGLC): CC BY-SA 4.0, en una versión reducida para este sitio", enlace: "https://creativecommons.org/licenses/" }]
   ];
-  for (const [n, f] of Object.values(CAPAS).map(c => [c.nombre, c.fuente]).concat(otras)) {
+  for (const [n, f] of Object.values(CAPAS).filter(c => c.fuente).map(c => [c.nombre, c.fuente]).concat(otras)) {
     const dd = crear("dd"); dd.append(enlaceFuente(f));
     $("listaFuentes").append(crear("dt", n), dd);
   }
@@ -611,15 +682,19 @@
   function elegirCapa(k) {
     capa = k;
     document.querySelectorAll("#listaCapas button").forEach(b => { const si = b.dataset.capa === k; b.setAttribute("aria-checked", si); b.tabIndex = si ? 0 : -1; });
-    const c = CAPAS[k], e = CONFIG.colores[k], a = e[0][0], z = e[e.length - 1][0], pct = v => 100 * (v - a) / (z - a);
-    $("nombreCapa").textContent = c.nombre + " (" + (c.rotulo || c.unidad) + ")";
+    const c = CAPAS[k], e = CONFIG.colores[k] || [];
+    $("nombreCapa").textContent = c.nombre + (c.vivo ? "" : " (" + (c.rotulo || c.unidad) + ")");
+    $("barra").hidden = $("marcas").hidden = !!c.vivo;
+    $("vivo").hidden = !c.vivo;
+    $("leyendaVivo").hidden = !c.leyenda; $("leyendaVivo").textContent = c.leyenda || "";
     // En la leyenda los colores van separados por igual, para que se lean bien
     $("barra").style.background = "linear-gradient(90deg," + e.map((x, i) => x[1] + " " + 100 * i / (e.length - 1) + "%").join(",") + ")";
     $("marcas").replaceChildren(...e.map((x, i) => { const s = crear("span", x[0].toLocaleString("es")); s.style.left = 100 * i / (e.length - 1) + "%"; return s; }));
     $("explica").textContent = c.explica;
-    $("fuente").replaceChildren("Fuente: ", enlaceFuente(c.fuente), ".");
+    if (c.fuente) $("fuente").replaceChildren("Fuente: ", enlaceFuente(c.fuente), ".");
     // El promedio del mes no cambia hora por hora: en vez de la barra de tiempo se elige el mes
-    $("elegirMes").hidden = !c.historica; $("tiempo").hidden = !!c.historica;
+    $("elegirMes").hidden = !c.historica; $("tiempo").hidden = !!(c.historica || c.vivo);
+    if (c.vivo) { detener(); ponerVivo(); } else sacarVivo();
     if (c.historica) { detener(); if (!historia) traerHistoria().then(() => { pintar(); mostrarCiudad(); }); }
     pintar(); mostrarCiudad();
   }
@@ -704,6 +779,7 @@
   $("recargar").onclick = cargar;
   mapa.on("moveend", () => {
     ponerRotulos();
+    if (capa === "satelite" && vivo && Vivo.satelite(mapa.getCenter().lng).fuente.texto !== vivo.fuente.texto) ponerVivo();
     if (!zona) { $("recargar").hidden = !!ciudad; return; }
     const cubierto = L.latLngBounds([zona.sur, zona.oeste], [zona.norte, zona.este]);
     const lejos = mapa.getBounds().getEast() - mapa.getBounds().getWest() < (zona.este - zona.oeste) / 3;

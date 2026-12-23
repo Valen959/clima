@@ -143,5 +143,18 @@ window.CAPAS = {
     historica: true, // no es un pronóstico: es el promedio de muchos años
     fuente: { texto: "WGLC, de Kaplan y Lau, con rayos detectados por la red WWLLN entre 2010 y 2025", enlace: "https://doi.org/10.5281/zenodo.20277101" },
     explica: "Cuántos rayos caen por mes, en promedio, dentro de un cuadrado de 10 km de lado. No es un pronóstico: sirve para saber qué zonas son las más eléctricas y en qué época. Buscá el lago de Maracaibo, en Venezuela, uno de los lugares con más rayos del planeta."
+  },
+  radar: {
+    grupo: "En vivo ahora", vivo: true,
+    nombre: "Radar de lluvia",
+    fuente: { texto: "Weather data by RainViewer", enlace: "https://www.rainviewer.com/" },
+    leyenda: "Celeste y azul: lluvia débil o moderada. Amarillo, naranja y rojo: fuerte, a veces con granizo. En gris, zonas sin radar.",
+    explica: "Es lo que está pasando de verdad, no un pronóstico. El radar manda una onda y escucha el eco que devuelven las gotas y el granizo. Mirá las últimas dos horas para ver hacia dónde se mueve cada tormenta. Lo que se ve tiene unos minutos de atraso."
+  },
+  satelite: {
+    grupo: "En vivo ahora", vivo: true,
+    nombre: "Satélite",
+    fuente: null, // cambia según la región: ver SATELITES en vivo.js
+    explica: "Imagen infrarroja: mide la temperatura de la parte de arriba de las nubes, de día y de noche. Las nubes más altas y frías son las que se destacan más, y suelen ser las de tormenta. Buscá manchas redondas que crecen rápido."
   }
 };

@@ -27,7 +27,7 @@ window.Caza = (function () {
     const disparador = entre(lluvia, 0, 1);
     return {
       cape, cin, rocio, cizalla, lluvia,
-      energia: Math.min(1, Math.sqrt(cape / 2500)),
+      energia: Math.min(1, Math.sqrt(cape / 4000)),
       humedad: rocio == null ? 1 : entre(rocio, 5, 16),
       viento: entre(cizalla, 5, 20),
       disparador,

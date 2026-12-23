@@ -8,6 +8,7 @@ Abrí `index.html` con doble clic. Hace falta internet para traer el pronóstico
 ## Qué archivo toca cada cosa
 - `js/configuracion.js`: título, colores, zoom, cantidad de puntos, velocidad. **Empezá por acá.**
 - `js/caza.js`: la fórmula del puntaje de caza y el porqué de cada ingrediente.
+- `js/vivo.js`: radar, satélite y alertas oficiales.
 - `js/bitacora.js`: la distancia al rayo y la bitácora.
 - `js/capas.js`: las capas, sus explicaciones, sus fuentes y las fórmulas de tormenta y rayos.
 - `js/clima.js`: de dónde salen los datos.
@@ -36,4 +37,7 @@ El sitio queda público: no pongas apellido, escuela ni dirección.
 - Rayos, promedio de cada mes: [WGLC v2026](https://doi.org/10.5281/zenodo.20277101), datos de la red WWLLN, 2010-2025. `datos/rayos.js` es una versión reducida y se comparte con licencia CC BY-SA 4.0. Citar:
   - Kaplan y Lau (2021), Earth System Science Data 13, 3219-3237, doi:10.5194/essd-13-3219-2021
   - Kaplan y Lau (2022), Earth System Science Data 14, 5665-5670, doi:10.5194/essd-14-5665-2022
+- Radar: [Weather data by RainViewer](https://www.rainviewer.com/), para uso personal y educativo, hasta 100 pedidos por minuto.
+- Satélite: NASA GIBS (GOES e Himawari) y EUMETSAT (Meteosat).
+- Alertas: Organización Meteorológica Mundial y National Weather Service.
 - Ciudades: GeoNames. Mapa: Natural Earth (dominio público). Leaflet (licencia BSD).

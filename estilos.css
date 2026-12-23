@@ -137,3 +137,11 @@ main{flex:1;position:relative;min-width:0}
 #anotaciones li{border-top:1px solid var(--linea);padding:8px 0}
 #anotaciones p{margin:2px 0;overflow-wrap:anywhere}
 @media(max-width:800px){#capas{max-height:none}#panel>#subtitulo{margin-top:-8px;order:-2}}
+#zonas small{display:block;color:#a33b2b}
+#leyendaVivo{margin:6px 0 2px;font-size:13.5px}
+#vivo{display:flex;gap:14px;align-items:center;margin-top:8px}
+#vivo>div{flex:1;min-width:0}
+#horaVivo{font-weight:600;font-variant-numeric:tabular-nums}
+#cursorVivo{display:block;width:100%;margin:4px 0;accent-color:var(--acento)}
+#animarVivo{width:42px;height:42px;flex:none;border-radius:50%;border:0;background:var(--tinta);color:#fff;font-size:15px}
+#alertas{margin:0;font-size:13.5px}
