@@ -94,7 +94,7 @@ main{flex:1;position:relative;min-width:0}
 #fuentes summary{cursor:pointer;font-weight:600}
 #fuentes dt{font-weight:600;margin-top:10px}
 #fuentes dd{margin:0;color:var(--suave)}
-#valorCursor{position:absolute;z-index:850;pointer-events:none;background:var(--tinta);color:#fff;border-radius:7px;padding:6px 10px;white-space:nowrap;box-shadow:0 2px 8px #16243a55}
+#valorCursor{position:absolute;z-index:920;pointer-events:none;background:var(--tinta);color:#fff;border-radius:7px;padding:6px 10px;white-space:nowrap;box-shadow:0 2px 8px #16243a55}
 #valorCursor strong{display:block;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 #valorCursor small{font-size:12px;opacity:.8}
 @media(hover:none){#valorCursor{display:none}}
